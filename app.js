@@ -7137,6 +7137,8 @@ const bindForms = () => {
                 return;
             }
             formUser.reset();
+            window.toggleEstateUI('u-role', 'u-estate-dropdown', 'u-estate-container', 'u-estate-label');
+            window.updateUserModalEstates();
             const modal = document.getElementById('modal-user-input');
             if (modal) modal.style.display = 'none';
             await loadUsers();
@@ -7830,6 +7832,7 @@ const navigate = (viewId) => {
         renderUsersTable(); 
         bindForms(); 
         window.toggleEstateUI('u-role', 'u-estate-dropdown', 'u-estate-container', 'u-estate-label');
+        window.updateUserModalEstates();
         if(window.switchUsersSubTab) window.switchUsersSubTab(window.activeUsersSubTab || 'data');
     }
     
@@ -25219,46 +25222,63 @@ window.printHaccpElement = function(elementId, title) {
 window.updateUserModalEstates = async function() {
     const regionEl = document.getElementById('u-region-dropdown');
     const container = document.getElementById('u-estate-container');
-    if (!regionEl || !container) return;
+    const dropdown = document.getElementById('u-estate-dropdown');
+    if (!regionEl) return;
     
     const region = regionEl.value;
     
     let html = '<label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:normal;"><input type="checkbox" name="u_estate" value="Semua Estate (Khusus Admin)"> Semua Estate (Khusus Admin)</label>';
+    let dropdownHtml = '<option value="" disabled selected>-- Pilih Estate / Mill --</option><option value="Semua Estate (Khusus Admin)">Semua Estate (Khusus Admin)</option>';
     
+    const addedUnits = new Set();
+    const addUnitOption = (unitName) => {
+        if (!unitName || addedUnits.has(unitName)) return;
+        addedUnits.add(unitName);
+        html += `<label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:normal;"><input type="checkbox" name="u_estate" value="${unitName}"> ${unitName}</label>`;
+        dropdownHtml += `<option value="${unitName}">${unitName}</option>`;
+    };
+
     try {
         const res = await fetch(window.API_URL.replace('/api', '/api/master_locations'));
         const list = await res.json();
         
-        const filtered = list.filter(item => item.region === region).sort((a,b) => a.name.localeCompare(b.name));
+        const filtered = list.filter(item => {
+            if (!item.region) return region === 'BENGKULU';
+            const normRegion = item.region.toUpperCase().replace(/^REGION\s+/, '').replace(/\s+/g, '_');
+            return item.region === region || normRegion === region;
+        }).sort((a,b) => a.name.localeCompare(b.name));
         
-        filtered.forEach(item => {
-            const nameUpper = item.name.toUpperCase();
-            const isMill = nameUpper.includes('MILL') || nameUpper.includes('POM');
-            // Hanya masukkan estate dari database (jangan mill)
-            if (!isMill) {
-                html += `<label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:normal;"><input type="checkbox" name="u_estate" value="${item.name}"> ${item.name}</label>`;
+        if (filtered.length > 0) {
+            filtered.forEach(item => {
+                const nameUpper = item.name.toUpperCase();
+                const isMill = nameUpper.includes('MILL') || nameUpper.includes('POM');
+                // Hanya masukkan estate dari database (jangan mill)
+                if (!isMill) {
+                    addUnitOption(item.name);
+                }
+            });
+        } else {
+            const data = window.REGION_DATA[region];
+            if (data && data.estates) {
+                data.estates.forEach(estate => addUnitOption(estate));
             }
-        });
-        
+        }
     } catch(e) {
         // Fallback to REGION_DATA estates
         const data = window.REGION_DATA[region];
         if (data && data.estates) {
-            data.estates.forEach(estate => {
-                html += `<label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:normal;"><input type="checkbox" name="u_estate" value="${estate}"> ${estate}</label>`;
-            });
+            data.estates.forEach(estate => addUnitOption(estate));
         }
     }
     
     // ALWAYS inject Mills from REGION_DATA
     const data = window.REGION_DATA[region];
     if (data && data.mills) {
-        data.mills.forEach(mill => {
-            html += `<label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:normal;"><input type="checkbox" name="u_estate" value="${mill}"> ${mill}</label>`;
-        });
+        data.mills.forEach(mill => addUnitOption(mill));
     }
     
-    container.innerHTML = html;
+    if (container) container.innerHTML = html;
+    if (dropdown) dropdown.innerHTML = dropdownHtml;
 };
 
 window.editSupplyChainMaster = async function(oldName, oldAbbr) {
