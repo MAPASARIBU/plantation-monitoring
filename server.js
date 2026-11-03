@@ -783,6 +783,8 @@ const defaultRolePermissionsMap = {
         tonase: { can_view: 1, can_input: 0, can_edit: 0, can_delete: 0 },
         harvesting: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
         processing: { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
+        processing_liquid_ffa: { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
+        processing_smoke_density: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
         water: { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
         ffb_quality: { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
         mill_dashboard: { can_view: 1, can_input: 0, can_edit: 0, can_delete: 0 },
@@ -843,10 +845,12 @@ const defaultRolePermissionsMap = {
         tonase: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
         harvesting: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
         processing: { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
-        water: { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
-        ffb_quality: { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
+        processing_liquid_ffa: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+        processing_smoke_density: { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
+        water: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+        ffb_quality: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
         mill_dashboard: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
-        haccp: { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
+        haccp: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
         master: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
         users: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 }
     },
@@ -866,6 +870,39 @@ const defaultRolePermissionsMap = {
         users: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 }
     }
 };
+
+const subSheetParentMap = {
+    'vehicle_monitor': 'vehicle',
+    'vehicle_analytics': 'vehicle',
+    'pemupukan_monitor': 'pemupukan',
+    'pemupukan_analytics': 'pemupukan',
+    'upkeep_monitor': 'upkeep',
+    'upkeep_analytics': 'upkeep',
+    'tonase_monitor': 'tonase',
+    'tonase_summary': 'tonase',
+    'harvesting_monitor': 'harvesting',
+    'harvesting_analytics': 'harvesting',
+    'processing_liquid_ffa': 'processing',
+    'processing_smoke_density': 'processing',
+    'water_sebelum': 'water',
+    'water_boiler': 'water',
+    'ffb_loose': 'ffb_quality',
+    'ffb_crop': 'ffb_quality',
+    'ffb_detail': 'ffb_quality',
+    'ffb_monthly': 'ffb_quality',
+    'haccp_hygiene': 'haccp',
+    'haccp_cpo_tank': 'haccp'
+};
+
+// Populate sub-sheet defaults from parent modules when not explicitly specified
+for (const [role, mods] of Object.entries(defaultRolePermissionsMap)) {
+    for (const [subId, parentId] of Object.entries(subSheetParentMap)) {
+        if (!mods[subId]) {
+            const parentPerms = mods[parentId] || { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 };
+            mods[subId] = { ...parentPerms };
+        }
+    }
+}
 
 async function seedRolePermissions(force = false) {
     let client;
@@ -1033,10 +1070,32 @@ app.delete('/api/users/:id', async (req, res) => {
 app.get('/api/permissions', async (req, res) => {
     try {
         const rows = await pool.query('SELECT * FROM role_permissions ORDER BY role ASC, id ASC');
-        const existingRoles = new Set(rows.rows.map(r => r.role));
-        const missingRole = Object.keys(defaultRolePermissionsMap).some(r => !existingRoles.has(r));
-        if (rows.rows.length === 0 || missingRole) {
+        const existingPairs = new Set(rows.rows.map(r => `${r.role}::${r.module}`));
+        let missingAny = rows.rows.length === 0;
+        const hadSubSheets = rows.rows.some(r => r.module === 'processing_smoke_density');
+        if (!missingAny) {
+            for (const [role, mods] of Object.entries(defaultRolePermissionsMap)) {
+                for (const mod of Object.keys(mods)) {
+                    if (!existingPairs.has(`${role}::${mod}`)) {
+                        missingAny = true;
+                        break;
+                    }
+                }
+                if (missingAny) break;
+            }
+        }
+        if (missingAny) {
             await seedRolePermissions(false);
+            if (!hadSubSheets) {
+                // First-time migration to sub-sheet permissions: ensure Boiler Operator is scoped solely to Smoke Density
+                const boilerMods = defaultRolePermissionsMap['Boiler Operator'] || {};
+                for (const [mod, p] of Object.entries(boilerMods)) {
+                    await pool.query(
+                        `UPDATE role_permissions SET can_view = $1, can_input = $2, can_edit = $3, can_delete = $4 WHERE role = 'Boiler Operator' AND module = $5`,
+                        [p.can_view, p.can_input, p.can_edit, p.can_delete, mod]
+                    );
+                }
+            }
             const refetched = await pool.query('SELECT * FROM role_permissions ORDER BY role ASC, id ASC');
             return res.json(refetched.rows);
         }

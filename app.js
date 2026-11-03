@@ -438,6 +438,41 @@ window.loadRolePermissions = async () => {
     }
 };
 
+window.subSheetParentMap = {
+    'vehicle_monitor': 'vehicle',
+    'vehicle_analytics': 'vehicle',
+    'pemupukan_monitor': 'pemupukan',
+    'pemupukan_analytics': 'pemupukan',
+    'upkeep_monitor': 'upkeep',
+    'upkeep_analytics': 'upkeep',
+    'tonase_monitor': 'tonase',
+    'tonase_summary': 'tonase',
+    'harvesting_monitor': 'harvesting',
+    'harvesting_analytics': 'harvesting',
+    'processing_liquid_ffa': 'processing',
+    'processing_smoke_density': 'processing',
+    'water_sebelum': 'water',
+    'water_boiler': 'water',
+    'ffb_loose': 'ffb_quality',
+    'ffb_crop': 'ffb_quality',
+    'ffb_detail': 'ffb_quality',
+    'ffb_monthly': 'ffb_quality',
+    'haccp_hygiene': 'haccp',
+    'haccp_cpo_tank': 'haccp'
+};
+
+window.parentToSubSheetsMap = {
+    'vehicle': ['vehicle_monitor', 'vehicle_analytics'],
+    'pemupukan': ['pemupukan_monitor', 'pemupukan_analytics'],
+    'upkeep': ['upkeep_monitor', 'upkeep_analytics'],
+    'tonase': ['tonase_monitor', 'tonase_summary'],
+    'harvesting': ['harvesting_monitor', 'harvesting_analytics'],
+    'processing': ['processing_liquid_ffa', 'processing_smoke_density'],
+    'water': ['water_sebelum', 'water_boiler'],
+    'ffb_quality': ['ffb_loose', 'ffb_crop', 'ffb_detail', 'ffb_monthly'],
+    'haccp': ['haccp_hygiene', 'haccp_cpo_tank']
+};
+
 window.hasPermission = (module, action = 'view') => {
     if (!currentUser) return false;
     const role = (currentUser.role || '').trim();
@@ -456,6 +491,18 @@ window.hasPermission = (module, action = 'view') => {
         }
         
         if (rolePermObj && typeof rolePermObj === 'object') {
+            // If checking view on a parent module that has sub-sheets, also check if any sub-sheet has can_view
+            const childSubs = window.parentToSubSheetsMap[targetModule];
+            if (action === 'view' && childSubs && childSubs.length > 0) {
+                const anySubHasEntry = childSubs.some(s => rolePermObj[s] !== undefined);
+                if (anySubHasEntry) {
+                    const anySubView = childSubs.some(s => rolePermObj[s] && !!rolePermObj[s].can_view);
+                    const parentPerm = rolePermObj[targetModule];
+                    if (anySubView) return true;
+                    if (parentPerm && !parentPerm.can_view) return false;
+                }
+            }
+
             let p = rolePermObj[module];
             if (!p) {
                 const matchedMod = Object.keys(rolePermObj).find(m => m.trim().toLowerCase() === targetModule || m.trim().toLowerCase().replace(/\s+/g, '') === targetModule.replace(/\s+/g, ''));
@@ -485,19 +532,34 @@ function defaultHasPermissionFallback(role, module, action) {
         return isAuth;
     }
     if (module === 'users') return false;
-    
-    // Manager Mill has full access including delete for mill modules
-    if (cleanRole.includes('manager mill') || cleanRole === 'manager mill' || cleanRole === 'managermill') {
-        if (['ffb_quality', 'processing', 'water', 'tonase', 'vehicle', 'mill_dashboard', 'dashboard', 'haccp'].includes(module)) {
-            return true;
-        }
-    }
 
-    if (cleanRole === 'boiler operator' || cleanRole === 'document control') {
-        if (['processing', 'water', 'ffb_quality', 'haccp'].includes(module)) {
+    if (cleanRole === 'boiler operator') {
+        if (module === 'processing' || module === 'processing_smoke_density') {
             return action !== 'delete';
         }
         return false;
+    }
+
+    if (cleanRole === 'analis') {
+        if (module === 'processing_smoke_density') return false;
+        if (module === 'processing_liquid_ffa') return action !== 'delete';
+    }
+
+    if (cleanRole === 'document control') {
+        const parentMod = window.subSheetParentMap[module] || module;
+        if (['processing', 'water', 'ffb_quality', 'haccp'].includes(parentMod)) {
+            return action !== 'delete';
+        }
+        return false;
+    }
+
+    const effectiveModule = window.subSheetParentMap[module] || module;
+    
+    // Manager Mill has full access including delete for mill modules
+    if (cleanRole.includes('manager mill') || cleanRole === 'manager mill' || cleanRole === 'managermill') {
+        if (['ffb_quality', 'processing', 'water', 'tonase', 'vehicle', 'mill_dashboard', 'dashboard', 'haccp'].includes(effectiveModule)) {
+            return true;
+        }
     }
     
     const readOnlyRoles = ['senior field manager', 'director', 'senior mill manager', 'office head assistant'];
@@ -3422,13 +3484,13 @@ Object.assign(views, {
     <div style="display: flex; gap: 15px; align-items: center; flex-wrap: wrap;">
         <input type="date" id="w-date" class="form-control" style="width: auto;">
         <button class="btn btn-primary" onclick="loadWaterData()"><i class="fa-solid fa-rotate"></i> Load</button>
-        <button class="btn btn-success" onclick="document.getElementById('w_sebelum_date').value = document.getElementById('w-date').value || window.getLocalDate(); window.loadSebelumDataByDate(); document.getElementById('modal-water-sebelum').style.display='flex'"><i class="fa-solid fa-plus"></i> Input Air Sebelum Proses</button>
-        <button class="btn btn-success" onclick="document.getElementById('w_boiler_date').value = document.getElementById('w-date').value || window.getLocalDate(); window.fetchBoilerHourlyByDate(); document.getElementById('modal-water-boiler').style.display='flex'"><i class="fa-solid fa-plus"></i> Update Air Boiler</button>
+        <button class="btn btn-success" id="btn-input-water-sebelum" onclick="document.getElementById('w_sebelum_date').value = document.getElementById('w-date').value || window.getLocalDate(); window.loadSebelumDataByDate(); document.getElementById('modal-water-sebelum').style.display='flex'"><i class="fa-solid fa-plus"></i> Input Air Sebelum Proses</button>
+        <button class="btn btn-success" id="btn-input-water-boiler" onclick="document.getElementById('w_boiler_date').value = document.getElementById('w-date').value || window.getLocalDate(); window.fetchBoilerHourlyByDate(); document.getElementById('modal-water-boiler').style.display='flex'"><i class="fa-solid fa-plus"></i> Update Air Boiler</button>
     </div>
 </div>
 
-<div class="dashboard-grid" style="grid-template-columns: 1fr 1fr;">
-    <div class="glass-card">
+<div class="dashboard-grid" id="grid-water-cards" style="grid-template-columns: 1fr 1fr;">
+    <div class="glass-card" id="card-water-sebelum">
         <h3>1.1 Analisa Air Sebelum Proses</h3>
         <div class="table-responsive">
             <table class="data-table" id="table-water-sebelum">
@@ -3475,7 +3537,7 @@ Object.assign(views, {
         </div>
     </div>
 
-    <div class="glass-card">
+    <div class="glass-card" id="card-water-boiler">
         <h3>1.2 ANALISA AIR BOILER SELAMA PENGOLAHAN</h3>
         <div class="table-responsive">
             <table class="data-table" id="table-water-boiler">
@@ -8193,15 +8255,35 @@ window.switchMasterSubTab = (tabName) => {
 const moduleMeta = [
     { id: 'dashboard', name: 'Executive Dashboard (Kebun & Mill)', icon: 'fa-chart-pie', category: 'Executive' },
     { id: 'vehicle', name: 'Vehicle Motion Monitoring', icon: 'fa-truck-fast', category: 'Estate' },
+    { id: 'vehicle_monitor', name: 'Sub-Sheet: Monitoring Armada & Trip', icon: 'fa-truck-moving', category: 'Estate', isSubSheet: true, parentId: 'vehicle' },
+    { id: 'vehicle_analytics', name: 'Sub-Sheet: Analisa & Efisiensi Armada', icon: 'fa-chart-line', category: 'Estate', isSubSheet: true, parentId: 'vehicle' },
     { id: 'pemupukan', name: 'Monitoring Pemupukan', icon: 'fa-seedling', category: 'Estate' },
+    { id: 'pemupukan_monitor', name: 'Sub-Sheet: Monitoring Pemupukan', icon: 'fa-seedling', category: 'Estate', isSubSheet: true, parentId: 'pemupukan' },
+    { id: 'pemupukan_analytics', name: 'Sub-Sheet: Analisa Produktivitas Pemupukan', icon: 'fa-chart-column', category: 'Estate', isSubSheet: true, parentId: 'pemupukan' },
     { id: 'upkeep', name: 'Monitoring Upkeep (Rawat Tanaman)', icon: 'fa-leaf', category: 'Estate' },
+    { id: 'upkeep_monitor', name: 'Sub-Sheet: Monitoring Upkeep', icon: 'fa-leaf', category: 'Estate', isSubSheet: true, parentId: 'upkeep' },
+    { id: 'upkeep_analytics', name: 'Sub-Sheet: Analisa Produktivitas Upkeep', icon: 'fa-chart-simple', category: 'Estate', isSubSheet: true, parentId: 'upkeep' },
     { id: 'tonase', name: 'Tonase Timbangan / Jam', icon: 'fa-scale-balanced', category: 'Mill' },
+    { id: 'tonase_monitor', name: 'Sub-Sheet: Input & Monitor Tonase / Jam', icon: 'fa-scale-balanced', category: 'Mill', isSubSheet: true, parentId: 'tonase' },
+    { id: 'tonase_summary', name: 'Sub-Sheet: Rekapitulasi & Summary Tonase', icon: 'fa-table-list', category: 'Mill', isSubSheet: true, parentId: 'tonase' },
     { id: 'harvesting', name: 'Harvesting / Panen', icon: 'fa-basket-shopping', category: 'Estate' },
+    { id: 'harvesting_monitor', name: 'Sub-Sheet: Monitoring Panen', icon: 'fa-basket-shopping', category: 'Estate', isSubSheet: true, parentId: 'harvesting' },
+    { id: 'harvesting_analytics', name: 'Sub-Sheet: Analisa Produktivitas Panen', icon: 'fa-chart-bar', category: 'Estate', isSubSheet: true, parentId: 'harvesting' },
     { id: 'processing', name: 'Processing Mill (Stasiun & Recovery)', icon: 'fa-industry', category: 'Mill' },
+    { id: 'processing_liquid_ffa', name: 'Sub-Sheet: Liquid & FFA Monitoring', icon: 'fa-flask', category: 'Mill', isSubSheet: true, parentId: 'processing' },
+    { id: 'processing_smoke_density', name: 'Sub-Sheet: Smoke Density Chimney Boiler', icon: 'fa-smog', category: 'Mill', isSubSheet: true, parentId: 'processing' },
     { id: 'water', name: 'Water Analysis & Lab', icon: 'fa-flask-vial', category: 'Mill' },
+    { id: 'water_sebelum', name: 'Sub-Sheet: 1.1 Analisa Air Sebelum Proses', icon: 'fa-water', category: 'Mill', isSubSheet: true, parentId: 'water' },
+    { id: 'water_boiler', name: 'Sub-Sheet: 1.2 Analisa Air Boiler Selama Pengolahan', icon: 'fa-fire-burner', category: 'Mill', isSubSheet: true, parentId: 'water' },
     { id: 'ffb_quality', name: 'FFB Quality (Grading & Loose Fruit)', icon: 'fa-magnifying-glass-chart', category: 'Mill' },
+    { id: 'ffb_loose', name: 'Sub-Sheet: Daily Fruit Loose Analysis', icon: 'fa-apple-whole', category: 'Mill', isSubSheet: true, parentId: 'ffb_quality' },
+    { id: 'ffb_crop', name: 'Sub-Sheet: Daily FFB Crop Quality', icon: 'fa-clipboard-check', category: 'Mill', isSubSheet: true, parentId: 'ffb_quality' },
+    { id: 'ffb_detail', name: 'Sub-Sheet: Detail Sample Harian', icon: 'fa-list-check', category: 'Mill', isSubSheet: true, parentId: 'ffb_quality' },
+    { id: 'ffb_monthly', name: 'Sub-Sheet: Summary Monthly Grading', icon: 'fa-calendar-days', category: 'Mill', isSubSheet: true, parentId: 'ffb_quality' },
     { id: 'mill_dashboard', name: 'Mill Executive Dashboard', icon: 'fa-gauge-high', category: 'Mill' },
     { id: 'haccp', name: 'HACCP Document (Personal Hygiene & CPO Tank)', icon: 'fa-file-shield', category: 'Mill' },
+    { id: 'haccp_hygiene', name: 'Sub-Sheet: 1. Personal Hygiene (Tamu)', icon: 'fa-hands-bubbles', category: 'Mill', isSubSheet: true, parentId: 'haccp' },
+    { id: 'haccp_cpo_tank', name: 'Sub-Sheet: 2. Pemeriksaan Tanki CPO', icon: 'fa-oil-well', category: 'Mill', isSubSheet: true, parentId: 'haccp' },
     { id: 'master', name: 'Master Data (Divisi, Blok, Truk, Pupuk, SC)', icon: 'fa-database', category: 'General' },
     { id: 'users', name: 'User Management (Admin)', icon: 'fa-users-gear', category: 'General' }
 ];
@@ -8265,7 +8347,7 @@ window.renderPermissionsMatrixTable = () => {
                 <tr>
                     <th style="padding:12px; width:40px; text-align:center; position:sticky; top:0; background:#0f172a; color:#fff; z-index:20; border-bottom:2px solid #334155; box-shadow: 0 2px 4px rgba(0,0,0,0.15);">NO</th>
                     <th style="padding:12px; width:180px; position:sticky; top:0; background:#0f172a; color:#fff; z-index:20; border-bottom:2px solid #334155; box-shadow: 0 2px 4px rgba(0,0,0,0.15);">ROLE PENGGUNA</th>
-                    <th style="padding:12px; min-width:240px; position:sticky; top:0; background:#0f172a; color:#fff; z-index:20; border-bottom:2px solid #334155; box-shadow: 0 2px 4px rgba(0,0,0,0.15);">MODUL / FITUR APLIKASI</th>
+                    <th style="padding:12px; min-width:280px; position:sticky; top:0; background:#0f172a; color:#fff; z-index:20; border-bottom:2px solid #334155; box-shadow: 0 2px 4px rgba(0,0,0,0.15);">MODUL & SUB-SHEET APLIKASI</th>
                     <th style="padding:12px; width:130px; text-align:center; position:sticky; top:0; background:#0f172a; color:#fff; z-index:20; border-bottom:2px solid #334155; box-shadow: 0 2px 4px rgba(0,0,0,0.15);">
                         <i class="fa-solid fa-eye" style="color:#38bdf8;"></i> BUKA / DISPLAY
                     </th>
@@ -8290,19 +8372,38 @@ window.renderPermissionsMatrixTable = () => {
         const rolePerms = window.rolePermissions[role] || {};
         
         moduleMeta.forEach((mod) => {
-            if (searchQuery !== '' && filterRole === 'ALL') {
-                const matchSearch = role.toLowerCase().includes(searchQuery) || mod.name.toLowerCase().includes(searchQuery) || mod.id.toLowerCase().includes(searchQuery);
+            if (searchQuery !== '') {
+                const parentMod = mod.parentId ? moduleMeta.find(m => m.id === mod.parentId) : null;
+                const matchSearch = role.toLowerCase().includes(searchQuery) || 
+                    mod.name.toLowerCase().includes(searchQuery) || 
+                    mod.id.toLowerCase().includes(searchQuery) ||
+                    (parentMod && parentMod.name.toLowerCase().includes(searchQuery));
                 if (!matchSearch) return;
             }
 
             rowIndex++;
-            const perm = rolePerms[mod.id] || { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 };
+            const fallbackParentPerm = mod.parentId ? rolePerms[mod.parentId] : null;
+            const perm = rolePerms[mod.id] || fallbackParentPerm || { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 };
 
-            const bgRow = rowIndex % 2 === 0 ? '#f8fafc' : '#ffffff';
-            const roleBadgeColor = role.includes('Admin') ? '#ef4444' : (role.includes('Director') ? '#8b5cf6' : (role.includes('Manager') ? '#0284c7' : (role.includes('Assistant') ? '#10b981' : '#64748b')));
+            const isSub = !!mod.isSubSheet;
+            const bgRow = isSub ? '#f8fafc' : '#ffffff';
+            const roleBadgeColor = role.includes('Admin') ? '#ef4444' : (role.includes('Director') ? '#8b5cf6' : (role.includes('Manager') ? '#0284c7' : (role.includes('Assistant') ? '#10b981' : (role === 'Boiler Operator' ? '#ea580c' : (role === 'Document Control' ? '#0d9488' : '#64748b')))));
+
+            const modCellContent = isSub
+                ? `<div style="display:flex; align-items:center; gap:8px; padding-left:24px;">
+                        <span style="color:#94a3b8; font-weight:700; font-size:0.95rem;">↳</span>
+                        <i class="fa-solid ${mod.icon}" style="color:#0284c7; width:16px; font-size:0.85rem;"></i>
+                        <span style="font-weight:600; color:#334155; font-size:0.84rem;">${mod.name}</span>
+                        <span style="padding:1px 6px; border-radius:999px; font-size:0.68rem; font-weight:700; background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd;">SUB-SHEET</span>
+                   </div>`
+                : `<div style="display:flex; align-items:center; gap:8px;">
+                        <i class="fa-solid ${mod.icon}" style="color:var(--primary); width:18px;"></i>
+                        <span style="font-weight:700; color:#0f172a;">${mod.name}</span>
+                        <span style="padding:1px 6px; border-radius:4px; font-size:0.68rem; font-weight:700; background:#dcfce7; color:#15803d; border:1px solid #bbf7d0;">MODUL</span>
+                   </div>`;
 
             tableHtml += `
-                <tr style="background:${bgRow}; border-bottom:1px solid #e2e8f0;">
+                <tr style="background:${bgRow}; border-bottom:1px solid #e2e8f0; ${isSub ? 'border-left: 3px solid #38bdf8;' : ''}">
                     <td style="padding:10px; text-align:center; color:#94a3b8; font-weight:600;">${rowIndex}</td>
                     <td style="padding:10px; font-weight:700;">
                         <span style="display:inline-block; padding:3px 8px; border-radius:4px; font-size:0.8rem; background:${roleBadgeColor}15; color:${roleBadgeColor}; border:1px solid ${roleBadgeColor}30;">
@@ -8310,10 +8411,7 @@ window.renderPermissionsMatrixTable = () => {
                         </span>
                     </td>
                     <td style="padding:10px;">
-                        <div style="display:flex; align-items:center; gap:8px;">
-                            <i class="fa-solid ${mod.icon}" style="color:var(--primary); width:18px;"></i>
-                            <span style="font-weight:600; color:#1e293b;">${mod.name}</span>
-                        </div>
+                        ${modCellContent}
                     </td>
                     <td style="padding:10px; text-align:center;">
                         <input type="checkbox" style="width:18px; height:18px; cursor:pointer;" 
@@ -8336,7 +8434,7 @@ window.renderPermissionsMatrixTable = () => {
                             onchange="window.onPermCheckboxChange('${role}', '${mod.id}', 'can_delete', this.checked)">
                     </td>
                     <td style="padding:10px; text-align:center;">
-                        <button type="button" class="btn btn-sm" style="padding:2px 6px; font-size:0.75rem; background:#f1f5f9; border:1px solid #cbd5e1;" title="Beri Akses Penuh Modul Ini" onclick="window.setRowPermission('${role}', '${mod.id}', 'all')">Semua</button>
+                        <button type="button" class="btn btn-sm" style="padding:2px 6px; font-size:0.75rem; background:#f1f5f9; border:1px solid #cbd5e1;" title="Beri Akses Penuh" onclick="window.setRowPermission('${role}', '${mod.id}', 'all')">Semua</button>
                         <button type="button" class="btn btn-sm" style="padding:2px 6px; font-size:0.75rem; background:#f1f5f9; border:1px solid #cbd5e1;" title="Hanya Display" onclick="window.setRowPermission('${role}', '${mod.id}', 'view')">View</button>
                         <button type="button" class="btn btn-sm" style="padding:2px 6px; font-size:0.75rem; background:#fee2e2; color:#991b1b; border:1px solid #fecaca;" title="Matikan Akses" onclick="window.setRowPermission('${role}', '${mod.id}', 'none')">Off</button>
                     </td>
@@ -8365,19 +8463,87 @@ window.onPermCheckboxChange = (role, module, action, isChecked) => {
         const chkView = document.querySelector(`input[onchange*="'${role}', '${module}', 'can_view'"]`);
         if (chkView) chkView.checked = true;
     }
+    if (!isChecked && action === 'can_view') {
+        window.rolePermissions[role][module] = { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 };
+        ['can_input', 'can_edit', 'can_delete'].forEach(act => {
+            const chk = document.querySelector(`input[onchange*="'${role}', '${module}', '${act}'"]`);
+            if (chk) chk.checked = false;
+        });
+    }
+
+    // Sync parent <-> sub-sheet checkboxes
+    const parentId = window.subSheetParentMap && window.subSheetParentMap[module];
+    if (parentId) {
+        if (!window.rolePermissions[role][parentId]) {
+            window.rolePermissions[role][parentId] = { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 };
+        }
+        if (isChecked) {
+            window.rolePermissions[role][parentId].can_view = 1;
+            const chkParentView = document.querySelector(`input[onchange*="'${role}', '${parentId}', 'can_view'"]`);
+            if (chkParentView) chkParentView.checked = true;
+        } else if (action === 'can_view') {
+            const siblings = window.parentToSubSheetsMap[parentId] || [];
+            const anySubView = siblings.some(s => window.rolePermissions[role][s] && window.rolePermissions[role][s].can_view);
+            if (!anySubView) {
+                window.rolePermissions[role][parentId].can_view = 0;
+                const chkParentView = document.querySelector(`input[onchange*="'${role}', '${parentId}', 'can_view'"]`);
+                if (chkParentView) chkParentView.checked = false;
+            }
+        }
+    } else if (window.parentToSubSheetsMap && window.parentToSubSheetsMap[module]) {
+        // When toggling a Parent Module checkbox, propagate to its child Sub-Sheets
+        const children = window.parentToSubSheetsMap[module];
+        children.forEach(subId => {
+            if (!window.rolePermissions[role][subId]) {
+                window.rolePermissions[role][subId] = { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 };
+            }
+            window.rolePermissions[role][subId][action] = isChecked ? 1 : 0;
+            const chkSub = document.querySelector(`input[onchange*="'${role}', '${subId}', '${action}'"]`);
+            if (chkSub) chkSub.checked = isChecked;
+            if (isChecked && action !== 'can_view') {
+                window.rolePermissions[role][subId].can_view = 1;
+                const chkSubView = document.querySelector(`input[onchange*="'${role}', '${subId}', 'can_view'"]`);
+                if (chkSubView) chkSubView.checked = true;
+            }
+            if (!isChecked && action === 'can_view') {
+                window.rolePermissions[role][subId] = { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 };
+                ['can_input', 'can_edit', 'can_delete'].forEach(act => {
+                    const chk = document.querySelector(`input[onchange*="'${role}', '${subId}', '${act}'"]`);
+                    if (chk) chk.checked = false;
+                });
+            }
+        });
+    }
 };
 
 window.setRowPermission = (role, module, type) => {
     if (!window.rolePermissions[role]) window.rolePermissions[role] = {};
-    if (!window.rolePermissions[role][module]) {
-        window.rolePermissions[role][module] = { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 };
-    }
-    if (type === 'all') {
-        window.rolePermissions[role][module] = { can_view: 1, can_input: 1, can_edit: 1, can_delete: 1 };
-    } else if (type === 'view') {
-        window.rolePermissions[role][module] = { can_view: 1, can_input: 0, can_edit: 0, can_delete: 0 };
-    } else if (type === 'none') {
-        window.rolePermissions[role][module] = { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 };
+    const buildPerm = (t) => {
+        if (t === 'all') return { can_view: 1, can_input: 1, can_edit: 1, can_delete: 1 };
+        if (t === 'view') return { can_view: 1, can_input: 0, can_edit: 0, can_delete: 0 };
+        return { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 };
+    };
+    window.rolePermissions[role][module] = buildPerm(type);
+
+    // If module is a parent module, also apply to its sub-sheets
+    if (window.parentToSubSheetsMap && window.parentToSubSheetsMap[module]) {
+        window.parentToSubSheetsMap[module].forEach(subId => {
+            window.rolePermissions[role][subId] = buildPerm(type);
+        });
+    } else if (window.subSheetParentMap && window.subSheetParentMap[module]) {
+        const parentId = window.subSheetParentMap[module];
+        if (!window.rolePermissions[role][parentId]) {
+            window.rolePermissions[role][parentId] = { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 };
+        }
+        if (type === 'all' || type === 'view') {
+            window.rolePermissions[role][parentId].can_view = 1;
+        } else {
+            const siblings = window.parentToSubSheetsMap[parentId] || [];
+            const anySubView = siblings.some(s => window.rolePermissions[role][s] && window.rolePermissions[role][s].can_view);
+            if (!anySubView) {
+                window.rolePermissions[role][parentId] = { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 };
+            }
+        }
     }
     window.renderPermissionsMatrixTable();
 };
@@ -8392,18 +8558,19 @@ window.applyPresetToFilter = (presetType) => {
     targetRoles.forEach(role => {
         if (!window.rolePermissions[role]) window.rolePermissions[role] = {};
         moduleMeta.forEach(mod => {
+            const checkId = mod.parentId || mod.id;
             if (presetType === 'full') {
                 window.rolePermissions[role][mod.id] = { can_view: 1, can_input: 1, can_edit: 1, can_delete: 1 };
             } else if (presetType === 'readonly') {
                 window.rolePermissions[role][mod.id] = { can_view: 1, can_input: 0, can_edit: 0, can_delete: 0 };
             } else if (presetType === 'estate') {
-                if (estateModules.includes(mod.id)) {
+                if (estateModules.includes(checkId)) {
                     window.rolePermissions[role][mod.id] = { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 };
                 } else {
                     window.rolePermissions[role][mod.id] = { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 };
                 }
             } else if (presetType === 'mill') {
-                if (millModules.includes(mod.id)) {
+                if (millModules.includes(checkId)) {
                     window.rolePermissions[role][mod.id] = { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 };
                 } else {
                     window.rolePermissions[role][mod.id] = { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 };
@@ -13051,23 +13218,29 @@ window.loadDashboardProgressHistoricalChart = async () => {
 window.activeTonaseSubTab = 'monitor';
 
 window.switchTonaseSubTab = (tabId) => {
-    window.activeTonaseSubTab = tabId;
-    
-    // Toggle active class on tab buttons
+    const canViewMon = window.hasPermission ? window.hasPermission('tonase_monitor', 'view') : true;
+    const canViewSum = window.hasPermission ? window.hasPermission('tonase_summary', 'view') : true;
     const btnMonitor = document.getElementById('tab-btn-tonase-monitor');
     const btnSummary = document.getElementById('tab-btn-tonase-summary');
+    if (btnMonitor) btnMonitor.style.display = canViewMon ? 'inline-flex' : 'none';
+    if (btnSummary) btnSummary.style.display = canViewSum ? 'inline-flex' : 'none';
+
+    let targetTab = tabId || 'monitor';
+    if (targetTab === 'monitor' && !canViewMon && canViewSum) targetTab = 'summary';
+    else if (targetTab === 'summary' && !canViewSum && canViewMon) targetTab = 'monitor';
+    window.activeTonaseSubTab = targetTab;
     
-    if (btnMonitor) btnMonitor.classList.toggle('active', tabId === 'monitor');
-    if (btnSummary) btnSummary.classList.toggle('active', tabId === 'summary');
+    if (btnMonitor) btnMonitor.classList.toggle('active', targetTab === 'monitor');
+    if (btnSummary) btnSummary.classList.toggle('active', targetTab === 'summary');
     
     // Toggle active class on tab contents
     const contentMonitor = document.getElementById('tonase-subsheet-monitor');
     const contentSummary = document.getElementById('tonase-subsheet-summary');
     
-    if (contentMonitor) contentMonitor.classList.toggle('active', tabId === 'monitor');
-    if (contentSummary) contentSummary.classList.toggle('active', tabId === 'summary');
+    if (contentMonitor) contentMonitor.classList.toggle('active', targetTab === 'monitor');
+    if (contentSummary) contentSummary.classList.toggle('active', targetTab === 'summary');
     
-    if (tabId === 'monitor') {
+    if (targetTab === 'monitor') {
         if (typeof window.renderTonaseMonitorTable === 'function') {
           window.renderTonaseMonitorTable();
       }
@@ -13835,20 +14008,29 @@ let chartVanalTimeInstance = null;
 window.cachedVehicleAnalyticsData = null;
 
 window.switchVehicleSubTab = (tabId) => {
-    window.activeVehicleSubTab = tabId;
+    const canViewMon = window.hasPermission ? window.hasPermission('vehicle_monitor', 'view') : true;
+    const canViewAnal = window.hasPermission ? window.hasPermission('vehicle_analytics', 'view') : true;
     const btnMonitor = document.getElementById('tab-btn-vehicle-monitor');
     const btnAnalytics = document.getElementById('tab-btn-vehicle-analytics');
-    if (btnMonitor) btnMonitor.classList.toggle('active', tabId === 'monitor');
-    if (btnAnalytics) btnAnalytics.classList.toggle('active', tabId === 'analytics');
+    if (btnMonitor) btnMonitor.style.display = canViewMon ? 'inline-flex' : 'none';
+    if (btnAnalytics) btnAnalytics.style.display = canViewAnal ? 'inline-flex' : 'none';
+
+    let targetTab = tabId || 'monitor';
+    if (targetTab === 'monitor' && !canViewMon && canViewAnal) targetTab = 'analytics';
+    else if (targetTab === 'analytics' && !canViewAnal && canViewMon) targetTab = 'monitor';
+    window.activeVehicleSubTab = targetTab;
+
+    if (btnMonitor) btnMonitor.classList.toggle('active', targetTab === 'monitor');
+    if (btnAnalytics) btnAnalytics.classList.toggle('active', targetTab === 'analytics');
 
     const contentMonitor = document.getElementById('vehicle-subsheet-monitor');
     const contentAnalytics = document.getElementById('vehicle-subsheet-analytics');
-    if (contentMonitor) contentMonitor.classList.toggle('active', tabId === 'monitor');
-    if (contentAnalytics) contentAnalytics.classList.toggle('active', tabId === 'analytics');
+    if (contentMonitor) contentMonitor.classList.toggle('active', targetTab === 'monitor');
+    if (contentAnalytics) contentAnalytics.classList.toggle('active', targetTab === 'analytics');
 
-    if (tabId === 'monitor') {
+    if (targetTab === 'monitor') {
         renderVehicleTable();
-    } else if (tabId === 'analytics') {
+    } else if (targetTab === 'analytics') {
         const dateInput = document.getElementById('vanal-date');
         if (dateInput && !dateInput.value) {
             dateInput.value = window.getLocalDate();
@@ -14311,20 +14493,29 @@ let chartUanalPrestasiInstance = null;
 window.cachedUpkeepAnalyticsData = null;
 
 window.switchUpkeepSubTab = (tabId) => {
-    window.activeUpkeepSubTab = tabId;
+    const canViewMon = window.hasPermission ? window.hasPermission('upkeep_monitor', 'view') : true;
+    const canViewAnal = window.hasPermission ? window.hasPermission('upkeep_analytics', 'view') : true;
     const btnMonitor = document.getElementById('tab-btn-upkeep-monitor');
     const btnAnalytics = document.getElementById('tab-btn-upkeep-analytics');
-    if (btnMonitor) btnMonitor.classList.toggle('active', tabId === 'monitor');
-    if (btnAnalytics) btnAnalytics.classList.toggle('active', tabId === 'analytics');
+    if (btnMonitor) btnMonitor.style.display = canViewMon ? 'inline-flex' : 'none';
+    if (btnAnalytics) btnAnalytics.style.display = canViewAnal ? 'inline-flex' : 'none';
+
+    let targetTab = tabId || 'monitor';
+    if (targetTab === 'monitor' && !canViewMon && canViewAnal) targetTab = 'analytics';
+    else if (targetTab === 'analytics' && !canViewAnal && canViewMon) targetTab = 'monitor';
+    window.activeUpkeepSubTab = targetTab;
+
+    if (btnMonitor) btnMonitor.classList.toggle('active', targetTab === 'monitor');
+    if (btnAnalytics) btnAnalytics.classList.toggle('active', targetTab === 'analytics');
 
     const contentMonitor = document.getElementById('upkeep-subsheet-monitor');
     const contentAnalytics = document.getElementById('upkeep-subsheet-analytics');
-    if (contentMonitor) contentMonitor.classList.toggle('active', tabId === 'monitor');
-    if (contentAnalytics) contentAnalytics.classList.toggle('active', tabId === 'analytics');
+    if (contentMonitor) contentMonitor.classList.toggle('active', targetTab === 'monitor');
+    if (contentAnalytics) contentAnalytics.classList.toggle('active', targetTab === 'analytics');
 
-    if (tabId === 'monitor') {
+    if (targetTab === 'monitor') {
         renderUpkeepTable();
-    } else if (tabId === 'analytics') {
+    } else if (targetTab === 'analytics') {
         const dateInput = document.getElementById('uanal-date');
         if (dateInput && !dateInput.value) {
             dateInput.value = window.getLocalDate();
@@ -14680,20 +14871,29 @@ let chartPanalDoseInstance = null;
 window.cachedPemupukanAnalyticsData = null;
 
 window.switchPemupukanSubTab = (tabId) => {
-    window.activePemupukanSubTab = tabId;
+    const canViewMon = window.hasPermission ? window.hasPermission('pemupukan_monitor', 'view') : true;
+    const canViewAnal = window.hasPermission ? window.hasPermission('pemupukan_analytics', 'view') : true;
     const btnMonitor = document.getElementById('tab-btn-pemupukan-monitor');
     const btnAnalytics = document.getElementById('tab-btn-pemupukan-analytics');
-    if (btnMonitor) btnMonitor.classList.toggle('active', tabId === 'monitor');
-    if (btnAnalytics) btnAnalytics.classList.toggle('active', tabId === 'analytics');
+    if (btnMonitor) btnMonitor.style.display = canViewMon ? 'inline-flex' : 'none';
+    if (btnAnalytics) btnAnalytics.style.display = canViewAnal ? 'inline-flex' : 'none';
+
+    let targetTab = tabId || 'monitor';
+    if (targetTab === 'monitor' && !canViewMon && canViewAnal) targetTab = 'analytics';
+    else if (targetTab === 'analytics' && !canViewAnal && canViewMon) targetTab = 'monitor';
+    window.activePemupukanSubTab = targetTab;
+
+    if (btnMonitor) btnMonitor.classList.toggle('active', targetTab === 'monitor');
+    if (btnAnalytics) btnAnalytics.classList.toggle('active', targetTab === 'analytics');
 
     const contentMonitor = document.getElementById('pemupukan-subsheet-monitor');
     const contentAnalytics = document.getElementById('pemupukan-subsheet-analytics');
-    if (contentMonitor) contentMonitor.classList.toggle('active', tabId === 'monitor');
-    if (contentAnalytics) contentAnalytics.classList.toggle('active', tabId === 'analytics');
+    if (contentMonitor) contentMonitor.classList.toggle('active', targetTab === 'monitor');
+    if (contentAnalytics) contentAnalytics.classList.toggle('active', targetTab === 'analytics');
 
-    if (tabId === 'monitor') {
+    if (targetTab === 'monitor') {
         renderPemupukanTable();
-    } else if (tabId === 'analytics') {
+    } else if (targetTab === 'analytics') {
         const dateInput = document.getElementById('panal-date');
         if (dateInput && !dateInput.value) {
             dateInput.value = window.getLocalDate();
@@ -15071,20 +15271,29 @@ let chartHanalOutputInstance = null;
 window.cachedHarvestingAnalyticsData = null;
 
 window.switchHarvestingSubTab = (tabId) => {
-    window.activeHarvestingSubTab = tabId;
+    const canViewMon = window.hasPermission ? window.hasPermission('harvesting_monitor', 'view') : true;
+    const canViewAnal = window.hasPermission ? window.hasPermission('harvesting_analytics', 'view') : true;
     const btnMonitor = document.getElementById('tab-btn-harvesting-monitor');
     const btnAnalytics = document.getElementById('tab-btn-harvesting-analytics');
-    if (btnMonitor) btnMonitor.classList.toggle('active', tabId === 'monitor');
-    if (btnAnalytics) btnAnalytics.classList.toggle('active', tabId === 'analytics');
+    if (btnMonitor) btnMonitor.style.display = canViewMon ? 'inline-flex' : 'none';
+    if (btnAnalytics) btnAnalytics.style.display = canViewAnal ? 'inline-flex' : 'none';
+
+    let targetTab = tabId || 'monitor';
+    if (targetTab === 'monitor' && !canViewMon && canViewAnal) targetTab = 'analytics';
+    else if (targetTab === 'analytics' && !canViewAnal && canViewMon) targetTab = 'monitor';
+    window.activeHarvestingSubTab = targetTab;
+
+    if (btnMonitor) btnMonitor.classList.toggle('active', targetTab === 'monitor');
+    if (btnAnalytics) btnAnalytics.classList.toggle('active', targetTab === 'analytics');
 
     const contentMonitor = document.getElementById('harvesting-subsheet-monitor');
     const contentAnalytics = document.getElementById('harvesting-subsheet-analytics');
-    if (contentMonitor) contentMonitor.classList.toggle('active', tabId === 'monitor');
-    if (contentAnalytics) contentAnalytics.classList.toggle('active', tabId === 'analytics');
+    if (contentMonitor) contentMonitor.classList.toggle('active', targetTab === 'monitor');
+    if (contentAnalytics) contentAnalytics.classList.toggle('active', targetTab === 'analytics');
 
-    if (tabId === 'monitor') {
+    if (targetTab === 'monitor') {
         renderHarvestingTable();
-    } else if (tabId === 'analytics') {
+    } else if (targetTab === 'analytics') {
         const dateInput = document.getElementById('hanal-date');
         if (dateInput && !dateInput.value) {
             dateInput.value = window.getLocalDate();
@@ -16784,11 +16993,18 @@ window.renderProcessingView = function() {
         window.switchProcessingSubTab(window.activeProcessingSubTab || 'main');
     }
     
-    // Disable inputs for read-only roles
+    // Sub-sheet specific input button visibility
     const readOnlyRoles = ['Senior Field Manager', 'Director', 'Senior Mill Manager', 'Office Head Assistant'];
-    const canInput = window.hasPermission ? window.hasPermission('processing', 'input') : !(window.currentUser && readOnlyRoles.includes(window.currentUser.role));
-    if (!canInput || (window.currentUser && readOnlyRoles.includes(window.currentUser.role))) {
-        document.querySelectorAll('#view-container .btn-success, #view-container .btn-tonase-action').forEach(el => el.style.display = 'none');
+    const isReadOnlyRole = window.currentUser && readOnlyRoles.includes(window.currentUser.role);
+    const canInputLiquidFfa = !isReadOnlyRole && (window.hasPermission ? (window.hasPermission('processing_liquid_ffa', 'input') || window.hasPermission('processing_liquid_ffa', 'edit')) : true);
+    const canInputSmoke = !isReadOnlyRole && (window.hasPermission ? (window.hasPermission('processing_smoke_density', 'input') || window.hasPermission('processing_smoke_density', 'edit')) : true);
+
+    document.querySelectorAll('#proc-subsheet-main .btn-success, #proc-subsheet-main .btn-tonase-action').forEach(el => {
+        el.style.display = canInputLiquidFfa ? 'inline-flex' : 'none';
+    });
+    const btnSmokeInput = document.getElementById('btn-input-smoke-density');
+    if (btnSmokeInput) {
+        btnSmokeInput.style.display = canInputSmoke ? 'inline-flex' : 'none';
     }
 };
 
@@ -17105,8 +17321,8 @@ window.updateProcessingSummary = function() {
     let L = Array.isArray(window.currentLiquidData) ? window.currentLiquidData : [];
     let F = Array.isArray(window.currentFfaData) ? window.currentFfaData : [];
     
-    let hasEdit = window.hasPermission && window.hasPermission('processing', 'edit');
-    let hasDelete = window.hasPermission && window.hasPermission('processing', 'delete');
+    let hasEdit = window.hasPermission && window.hasPermission('processing_liquid_ffa', 'edit');
+    let hasDelete = window.hasPermission && window.hasPermission('processing_liquid_ffa', 'delete');
     let isMaster = currentUser && currentUser.role && currentUser.role.toLowerCase() === 'admin';
     if(isMaster) { hasEdit = true; hasDelete = true; } // Admin safety
     
@@ -17435,11 +17651,24 @@ window.activeProcessingSubTab = window.activeProcessingSubTab || 'main';
 window.currentSmokeDensityData = [];
 
 window.switchProcessingSubTab = function(tabName) {
-    window.activeProcessingSubTab = tabName || 'main';
+    const canViewMain = window.hasPermission ? window.hasPermission('processing_liquid_ffa', 'view') : true;
+    const canViewSmoke = window.hasPermission ? window.hasPermission('processing_smoke_density', 'view') : true;
+
     const btnMain = document.getElementById('tab-btn-proc-main');
     const btnSmoke = document.getElementById('tab-btn-proc-smoke');
     const contentMain = document.getElementById('proc-subsheet-main');
     const contentSmoke = document.getElementById('proc-subsheet-smoke');
+
+    if (btnMain) btnMain.style.display = canViewMain ? 'inline-flex' : 'none';
+    if (btnSmoke) btnSmoke.style.display = canViewSmoke ? 'inline-flex' : 'none';
+
+    let targetTab = tabName || 'main';
+    if (targetTab === 'main' && !canViewMain && canViewSmoke) {
+        targetTab = 'smoke';
+    } else if (targetTab === 'smoke' && !canViewSmoke && canViewMain) {
+        targetTab = 'main';
+    }
+    window.activeProcessingSubTab = targetTab;
 
     if (btnMain && btnSmoke && contentMain && contentSmoke) {
         if (window.activeProcessingSubTab === 'smoke') {
@@ -17538,8 +17767,8 @@ window.renderSmokeDensityTable = function() {
     const thAksi = document.getElementById('sd-th-aksi');
     if (!tbody) return;
 
-    let hasEdit = window.hasPermission && window.hasPermission('processing', 'edit');
-    let hasDelete = window.hasPermission && window.hasPermission('processing', 'delete');
+    let hasEdit = window.hasPermission && window.hasPermission('processing_smoke_density', 'edit');
+    let hasDelete = window.hasPermission && window.hasPermission('processing_smoke_density', 'delete');
     let isMaster = window.currentUser && window.currentUser.role && window.currentUser.role.toLowerCase() === 'admin';
     if (isMaster) { hasEdit = true; hasDelete = true; }
 
@@ -17824,13 +18053,13 @@ views.water = `
     <div style="display: flex; gap: 15px; align-items: center; flex-wrap: wrap;">
         <input type="date" id="w-date" class="form-control" style="width: auto;">
         <button class="btn btn-primary" onclick="loadWaterData()"><i class="fa-solid fa-rotate"></i> Load</button>
-        <button class="btn btn-success" onclick="document.getElementById('w_sebelum_date').value = document.getElementById('w-date').value || window.getLocalDate(); window.loadSebelumDataByDate(); document.getElementById('modal-water-sebelum').style.display='flex'"><i class="fa-solid fa-plus"></i> Input Air Sebelum Proses</button>
-        <button class="btn btn-success" onclick="document.getElementById('w_boiler_date').value = document.getElementById('w-date').value || window.getLocalDate(); window.fetchBoilerHourlyByDate(); document.getElementById('modal-water-boiler').style.display='flex'"><i class="fa-solid fa-plus"></i> Update Air Boiler</button>
+        <button class="btn btn-success" id="btn-input-water-sebelum" onclick="document.getElementById('w_sebelum_date').value = document.getElementById('w-date').value || window.getLocalDate(); window.loadSebelumDataByDate(); document.getElementById('modal-water-sebelum').style.display='flex'"><i class="fa-solid fa-plus"></i> Input Air Sebelum Proses</button>
+        <button class="btn btn-success" id="btn-input-water-boiler" onclick="document.getElementById('w_boiler_date').value = document.getElementById('w-date').value || window.getLocalDate(); window.fetchBoilerHourlyByDate(); document.getElementById('modal-water-boiler').style.display='flex'"><i class="fa-solid fa-plus"></i> Update Air Boiler</button>
     </div>
 </div>
 
-<div class="dashboard-grid" style="grid-template-columns: 1fr 1fr;">
-    <div class="glass-card">
+<div class="dashboard-grid" id="grid-water-cards" style="grid-template-columns: 1fr 1fr;">
+    <div class="glass-card" id="card-water-sebelum">
         <h3>1.1 Analisa Air Sebelum Proses</h3>
         <div class="table-responsive">
             <table class="data-table" id="table-water-sebelum">
@@ -17877,7 +18106,7 @@ views.water = `
         </div>
     </div>
 
-    <div class="glass-card">
+    <div class="glass-card" id="card-water-boiler">
         <h3>1.2 ANALISA AIR BOILER SELAMA PENGOLAHAN</h3>
         <div class="table-responsive">
             <table class="data-table" id="table-water-boiler">
@@ -18067,10 +18296,24 @@ window.renderWaterView = function() {
     }
     window.loadWaterData();
     
-    // Disable inputs for read-only roles
-    const canInput = window.hasPermission ? (window.hasPermission('water', 'input') || window.hasPermission('water', 'edit')) : false;
-    if (!canInput) {
-        document.querySelectorAll('#view-container .btn-success, #view-container .btn-tonase-action').forEach(el => el.style.display = 'none');
+    // Sub-sheet level visibility & input permissions for Water Analysis
+    const canViewSeb = window.hasPermission ? window.hasPermission('water_sebelum', 'view') : true;
+    const canInputSeb = canViewSeb && (window.hasPermission ? (window.hasPermission('water_sebelum', 'input') || window.hasPermission('water_sebelum', 'edit')) : false);
+    const canViewBoiler = window.hasPermission ? window.hasPermission('water_boiler', 'view') : true;
+    const canInputBoiler = canViewBoiler && (window.hasPermission ? (window.hasPermission('water_boiler', 'input') || window.hasPermission('water_boiler', 'edit')) : false);
+
+    const cardSeb = document.getElementById('card-water-sebelum');
+    const cardBoiler = document.getElementById('card-water-boiler');
+    const btnSeb = document.getElementById('btn-input-water-sebelum');
+    const btnBoiler = document.getElementById('btn-input-water-boiler');
+    const gridWater = document.getElementById('grid-water-cards');
+
+    if (cardSeb) cardSeb.style.display = canViewSeb ? 'block' : 'none';
+    if (cardBoiler) cardBoiler.style.display = canViewBoiler ? 'block' : 'none';
+    if (btnSeb) btnSeb.style.display = canInputSeb ? 'inline-flex' : 'none';
+    if (btnBoiler) btnBoiler.style.display = canInputBoiler ? 'inline-flex' : 'none';
+    if (gridWater) {
+        gridWater.style.gridTemplateColumns = (canViewSeb && canViewBoiler) ? '1fr 1fr' : '1fr';
     }
 };
 
@@ -18886,7 +19129,24 @@ window.ffbCropQualityData = [];
 window.activeFFBSubTab = 'loose';
 
 window.switchFFBSubTab = function(tabId) {
-    window.activeFFBSubTab = tabId;
+    const subTabModMap = {
+        'loose': 'ffb_loose',
+        'crop': 'ffb_crop',
+        'detail': 'ffb_detail',
+        'monthly': 'ffb_monthly'
+    };
+    const ffbTabs = ['loose', 'crop', 'detail', 'monthly'];
+    ffbTabs.forEach(t => {
+        const btnEl = document.getElementById('tab-btn-ffb-' + t) || document.getElementById('tab-btn-' + t);
+        const allowed = window.hasPermission ? window.hasPermission(subTabModMap[t], 'view') : true;
+        if (btnEl) btnEl.style.display = allowed ? 'inline-flex' : 'none';
+    });
+
+    let targetTab = tabId || 'loose';
+    if (window.hasPermission && !window.hasPermission(subTabModMap[targetTab] || 'ffb_loose', 'view')) {
+        targetTab = ffbTabs.find(t => window.hasPermission(subTabModMap[t], 'view')) || 'loose';
+    }
+    window.activeFFBSubTab = targetTab;
     
     // Deactivate all
     document.querySelectorAll('.subsheet-tab-btn').forEach(btn => btn.classList.remove('active'));
@@ -18896,29 +19156,30 @@ window.switchFFBSubTab = function(tabId) {
     });
     
     // Activate target button
-    const btn = document.getElementById('tab-btn-ffb-' + tabId) || document.getElementById('tab-btn-' + tabId);
+    const btn = document.getElementById('tab-btn-ffb-' + targetTab) || document.getElementById('tab-btn-' + targetTab);
     if (btn) btn.classList.add('active');
     
     // Activate target content
-    const content = document.getElementById('ffb-subsheet-' + tabId);
+    const content = document.getElementById('ffb-subsheet-' + targetTab);
     if (content) {
         content.classList.add('active');
         content.style.display = 'block';
     }
 
-    const canInput = window.hasPermission ? window.hasPermission('ffb_quality', 'input') : false;
+    const currentSubMod = subTabModMap[targetTab] || 'ffb_quality';
+    const canInput = window.hasPermission ? (window.hasPermission(currentSubMod, 'input') || window.hasPermission(currentSubMod, 'edit')) : false;
     document.querySelectorAll('#view-container button[onclick*="openFFB"], #view-container .btn-success').forEach(el => {
         el.style.display = canInput ? 'inline-flex' : 'none';
     });
     
     try {
-        if (tabId === 'loose') {
+        if (targetTab === 'loose') {
             if (typeof window.loadFFBQuality === 'function') window.loadFFBQuality();
-        } else if (tabId === 'crop') {
+        } else if (targetTab === 'crop') {
             if (typeof window.loadFFBCropQuality === 'function') window.loadFFBCropQuality();
-        } else if (tabId === 'detail') {
+        } else if (targetTab === 'detail') {
             if (typeof window.loadFFQDetailData === 'function') window.loadFFQDetailData();
-        } else if (tabId === 'monthly') {
+        } else if (targetTab === 'monthly') {
             if (typeof window.loadFFBMonthlySummary === 'function') window.loadFFBMonthlySummary();
         }
     } catch(e) {
@@ -18928,11 +19189,6 @@ window.switchFFBSubTab = function(tabId) {
 
 window.renderFFBQualityView = function() {
     window.switchFFBSubTab(window.activeFFBSubTab || 'loose');
-
-    const canInput = window.hasPermission ? window.hasPermission('ffb_quality', 'input') : false;
-    document.querySelectorAll('#view-container button[onclick*="openFFB"], #view-container .btn-success').forEach(el => {
-        el.style.display = canInput ? 'inline-flex' : 'none';
-    });
 };
 
 window.calculateFFBAverages = function() {
@@ -25204,7 +25460,21 @@ window.haccpCpoData = [];
 
 // Sub-Tab Switcher
 window.switchHaccpSubTab = function(tabId) {
-    window.activeHaccpSubTab = tabId;
+    const canViewHygiene = window.hasPermission ? window.hasPermission('haccp_hygiene', 'view') : true;
+    const canViewCpo = window.hasPermission ? window.hasPermission('haccp_cpo_tank', 'view') : true;
+
+    const btnHyg = document.getElementById('tab-btn-haccp-hygiene');
+    const btnCpo = document.getElementById('tab-btn-haccp-cpo-tank');
+    if (btnHyg) btnHyg.style.display = canViewHygiene ? 'flex' : 'none';
+    if (btnCpo) btnCpo.style.display = canViewCpo ? 'flex' : 'none';
+
+    let targetTab = tabId || 'hygiene';
+    if (targetTab === 'hygiene' && !canViewHygiene && canViewCpo) {
+        targetTab = 'cpo_tank';
+    } else if (targetTab === 'cpo_tank' && !canViewCpo && canViewHygiene) {
+        targetTab = 'hygiene';
+    }
+    window.activeHaccpSubTab = targetTab;
     
     // Deactivate all
     document.querySelectorAll('#view-container .subsheet-tab-btn, .subsheet-tab-btn').forEach(btn => {
@@ -25218,23 +25488,23 @@ window.switchHaccpSubTab = function(tabId) {
     });
     
     // Activate target
-    const btn = document.getElementById('tab-btn-haccp-' + (tabId === 'cpo_tank' ? 'cpo-tank' : 'hygiene'));
+    const btn = document.getElementById('tab-btn-haccp-' + (targetTab === 'cpo_tank' ? 'cpo-tank' : 'hygiene'));
     if (btn) {
         btn.classList.add('active');
         btn.style.background = '#0284c7';
         btn.style.color = '#ffffff';
     }
     
-    const content = document.getElementById('haccp-subsheet-' + (tabId === 'cpo_tank' ? 'cpo-tank' : 'hygiene'));
+    const content = document.getElementById('haccp-subsheet-' + (targetTab === 'cpo_tank' ? 'cpo-tank' : 'hygiene'));
     if (content) {
         content.classList.add('active');
         content.style.display = 'block';
     }
     
     // Load data for active tab
-    if (tabId === 'hygiene') {
+    if (targetTab === 'hygiene') {
         window.loadHaccpHygieneData();
-    } else if (tabId === 'cpo_tank') {
+    } else if (targetTab === 'cpo_tank') {
         window.loadHaccpCpoData();
     }
 };

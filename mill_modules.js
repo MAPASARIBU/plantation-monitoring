@@ -391,11 +391,18 @@ window.renderProcessingView = function() {
         window.switchProcessingSubTab(window.activeProcessingSubTab || 'main');
     }
     
-    // Disable inputs for read-only roles
+    // Sub-sheet specific input button visibility
     const readOnlyRoles = ['Senior Field Manager', 'Director', 'Senior Mill Manager', 'Office Head Assistant'];
-    const canInput = window.hasPermission ? (window.hasPermission('processing', 'input') || window.hasPermission('processing', 'edit')) : !(window.currentUser && readOnlyRoles.includes(window.currentUser.role));
-    if (!canInput || (window.currentUser && readOnlyRoles.includes(window.currentUser.role))) {
-        document.querySelectorAll('#view-container .btn-success, #view-container .btn-tonase-action').forEach(el => el.style.display = 'none');
+    const isReadOnlyRole = window.currentUser && readOnlyRoles.includes(window.currentUser.role);
+    const canInputLiquidFfa = !isReadOnlyRole && (window.hasPermission ? (window.hasPermission('processing_liquid_ffa', 'input') || window.hasPermission('processing_liquid_ffa', 'edit')) : true);
+    const canInputSmoke = !isReadOnlyRole && (window.hasPermission ? (window.hasPermission('processing_smoke_density', 'input') || window.hasPermission('processing_smoke_density', 'edit')) : true);
+
+    document.querySelectorAll('#proc-subsheet-main .btn-success, #proc-subsheet-main .btn-tonase-action').forEach(el => {
+        el.style.display = canInputLiquidFfa ? 'inline-flex' : 'none';
+    });
+    const btnSmokeInput = document.getElementById('btn-input-smoke-density');
+    if (btnSmokeInput) {
+        btnSmokeInput.style.display = canInputSmoke ? 'inline-flex' : 'none';
     }
 };
 
@@ -955,11 +962,24 @@ window.activeProcessingSubTab = window.activeProcessingSubTab || 'main';
 window.currentSmokeDensityData = [];
 
 window.switchProcessingSubTab = function(tabName) {
-    window.activeProcessingSubTab = tabName || 'main';
+    const canViewMain = window.hasPermission ? window.hasPermission('processing_liquid_ffa', 'view') : true;
+    const canViewSmoke = window.hasPermission ? window.hasPermission('processing_smoke_density', 'view') : true;
+
     const btnMain = document.getElementById('tab-btn-proc-main');
     const btnSmoke = document.getElementById('tab-btn-proc-smoke');
     const contentMain = document.getElementById('proc-subsheet-main');
     const contentSmoke = document.getElementById('proc-subsheet-smoke');
+
+    if (btnMain) btnMain.style.display = canViewMain ? 'inline-flex' : 'none';
+    if (btnSmoke) btnSmoke.style.display = canViewSmoke ? 'inline-flex' : 'none';
+
+    let targetTab = tabName || 'main';
+    if (targetTab === 'main' && !canViewMain && canViewSmoke) {
+        targetTab = 'smoke';
+    } else if (targetTab === 'smoke' && !canViewSmoke && canViewMain) {
+        targetTab = 'main';
+    }
+    window.activeProcessingSubTab = targetTab;
 
     if (btnMain && btnSmoke && contentMain && contentSmoke) {
         if (window.activeProcessingSubTab === 'smoke') {
@@ -1058,8 +1078,8 @@ window.renderSmokeDensityTable = function() {
     const thAksi = document.getElementById('sd-th-aksi');
     if (!tbody) return;
 
-    let hasEdit = window.hasPermission && window.hasPermission('processing', 'edit');
-    let hasDelete = window.hasPermission && window.hasPermission('processing', 'delete');
+    let hasEdit = window.hasPermission && window.hasPermission('processing_smoke_density', 'edit');
+    let hasDelete = window.hasPermission && window.hasPermission('processing_smoke_density', 'delete');
     let isMaster = window.currentUser && window.currentUser.role && window.currentUser.role.toLowerCase() === 'admin';
     if (isMaster) { hasEdit = true; hasDelete = true; }
 
@@ -1344,13 +1364,13 @@ window.views.water = `
     <div style="display: flex; gap: 15px; align-items: center; flex-wrap: wrap;">
         <input type="date" id="w-date" class="form-control" style="width: auto;">
         <button class="btn btn-primary" onclick="loadWaterData()"><i class="fa-solid fa-rotate"></i> Load</button>
-        <button class="btn btn-success" onclick="document.getElementById('w_sebelum_date').value = document.getElementById('w-date').value || window.getLocalDate(); window.loadSebelumDataByDate(); document.getElementById('modal-water-sebelum').style.display='flex'"><i class="fa-solid fa-plus"></i> Input Air Sebelum Proses</button>
-        <button class="btn btn-success" onclick="document.getElementById('w_boiler_date').value = document.getElementById('w-date').value || window.getLocalDate(); window.fetchBoilerHourlyByDate(); document.getElementById('modal-water-boiler').style.display='flex'"><i class="fa-solid fa-plus"></i> Update Air Boiler</button>
+        <button class="btn btn-success" id="btn-input-water-sebelum" onclick="document.getElementById('w_sebelum_date').value = document.getElementById('w-date').value || window.getLocalDate(); window.loadSebelumDataByDate(); document.getElementById('modal-water-sebelum').style.display='flex'"><i class="fa-solid fa-plus"></i> Input Air Sebelum Proses</button>
+        <button class="btn btn-success" id="btn-input-water-boiler" onclick="document.getElementById('w_boiler_date').value = document.getElementById('w-date').value || window.getLocalDate(); window.fetchBoilerHourlyByDate(); document.getElementById('modal-water-boiler').style.display='flex'"><i class="fa-solid fa-plus"></i> Update Air Boiler</button>
     </div>
 </div>
 
-<div class="dashboard-grid" style="grid-template-columns: 1fr 1fr;">
-    <div class="glass-card">
+<div class="dashboard-grid" id="grid-water-cards" style="grid-template-columns: 1fr 1fr;">
+    <div class="glass-card" id="card-water-sebelum">
         <h3>1.1 Analisa Air Sebelum Proses</h3>
         <div class="table-responsive">
             <table class="data-table" id="table-water-sebelum">
@@ -1397,7 +1417,7 @@ window.views.water = `
         </div>
     </div>
 
-    <div class="glass-card">
+    <div class="glass-card" id="card-water-boiler">
         <h3>1.2 ANALISA AIR BOILER SELAMA PENGOLAHAN</h3>
         <div class="table-responsive">
             <table class="data-table" id="table-water-boiler">
@@ -1587,10 +1607,24 @@ window.renderWaterView = function() {
     }
     window.loadWaterData();
     
-    // Disable inputs for read-only roles
-    const canInput = window.hasPermission ? (window.hasPermission('water', 'input') || window.hasPermission('water', 'edit')) : false;
-    if (!canInput) {
-        document.querySelectorAll('#view-container .btn-success, #view-container .btn-tonase-action').forEach(el => el.style.display = 'none');
+    // Sub-sheet level visibility & input permissions for Water Analysis
+    const canViewSeb = window.hasPermission ? window.hasPermission('water_sebelum', 'view') : true;
+    const canInputSeb = canViewSeb && (window.hasPermission ? (window.hasPermission('water_sebelum', 'input') || window.hasPermission('water_sebelum', 'edit')) : false);
+    const canViewBoiler = window.hasPermission ? window.hasPermission('water_boiler', 'view') : true;
+    const canInputBoiler = canViewBoiler && (window.hasPermission ? (window.hasPermission('water_boiler', 'input') || window.hasPermission('water_boiler', 'edit')) : false);
+
+    const cardSeb = document.getElementById('card-water-sebelum');
+    const cardBoiler = document.getElementById('card-water-boiler');
+    const btnSeb = document.getElementById('btn-input-water-sebelum');
+    const btnBoiler = document.getElementById('btn-input-water-boiler');
+    const gridWater = document.getElementById('grid-water-cards');
+
+    if (cardSeb) cardSeb.style.display = canViewSeb ? 'block' : 'none';
+    if (cardBoiler) cardBoiler.style.display = canViewBoiler ? 'block' : 'none';
+    if (btnSeb) btnSeb.style.display = canInputSeb ? 'inline-flex' : 'none';
+    if (btnBoiler) btnBoiler.style.display = canInputBoiler ? 'inline-flex' : 'none';
+    if (gridWater) {
+        gridWater.style.gridTemplateColumns = (canViewSeb && canViewBoiler) ? '1fr 1fr' : '1fr';
     }
 };
 
@@ -2406,7 +2440,24 @@ window.ffbCropQualityData = [];
 window.activeFFBSubTab = 'loose';
 
 window.switchFFBSubTab = function(tabId) {
-    window.activeFFBSubTab = tabId;
+    const subTabModMap = {
+        'loose': 'ffb_loose',
+        'crop': 'ffb_crop',
+        'detail': 'ffb_detail',
+        'monthly': 'ffb_monthly'
+    };
+    const ffbTabs = ['loose', 'crop', 'detail', 'monthly'];
+    ffbTabs.forEach(t => {
+        const btnEl = document.getElementById('tab-btn-ffb-' + t) || document.getElementById('tab-btn-' + t);
+        const allowed = window.hasPermission ? window.hasPermission(subTabModMap[t], 'view') : true;
+        if (btnEl) btnEl.style.display = allowed ? 'inline-flex' : 'none';
+    });
+
+    let targetTab = tabId || 'loose';
+    if (window.hasPermission && !window.hasPermission(subTabModMap[targetTab] || 'ffb_loose', 'view')) {
+        targetTab = ffbTabs.find(t => window.hasPermission(subTabModMap[t], 'view')) || 'loose';
+    }
+    window.activeFFBSubTab = targetTab;
     
     // Deactivate all
     document.querySelectorAll('.subsheet-tab-btn').forEach(btn => btn.classList.remove('active'));
@@ -2416,29 +2467,30 @@ window.switchFFBSubTab = function(tabId) {
     });
     
     // Activate target button
-    const btn = document.getElementById('tab-btn-ffb-' + tabId) || document.getElementById('tab-btn-' + tabId);
+    const btn = document.getElementById('tab-btn-ffb-' + targetTab) || document.getElementById('tab-btn-' + targetTab);
     if (btn) btn.classList.add('active');
     
     // Activate target content
-    const content = document.getElementById('ffb-subsheet-' + tabId);
+    const content = document.getElementById('ffb-subsheet-' + targetTab);
     if (content) {
         content.classList.add('active');
         content.style.display = 'block';
     }
 
-    const canInput = window.hasPermission ? (window.hasPermission('ffb_quality', 'input') || window.hasPermission('ffb_quality', 'edit')) : false;
+    const currentSubMod = subTabModMap[targetTab] || 'ffb_quality';
+    const canInput = window.hasPermission ? (window.hasPermission(currentSubMod, 'input') || window.hasPermission(currentSubMod, 'edit')) : false;
     document.querySelectorAll('#view-container button[onclick*="openFFB"], #view-container .btn-success').forEach(el => {
         el.style.display = canInput ? 'inline-flex' : 'none';
     });
     
     try {
-        if (tabId === 'loose') {
+        if (targetTab === 'loose') {
             if (typeof window.loadFFBQuality === 'function') window.loadFFBQuality();
-        } else if (tabId === 'crop') {
+        } else if (targetTab === 'crop') {
             if (typeof window.loadFFBCropQuality === 'function') window.loadFFBCropQuality();
-        } else if (tabId === 'detail') {
+        } else if (targetTab === 'detail') {
             if (typeof window.loadFFQDetailData === 'function') window.loadFFQDetailData();
-        } else if (tabId === 'monthly') {
+        } else if (targetTab === 'monthly') {
             if (typeof window.loadFFBMonthlySummary === 'function') window.loadFFBMonthlySummary();
         }
     } catch(e) {
@@ -2448,11 +2500,6 @@ window.switchFFBSubTab = function(tabId) {
 
 window.renderFFBQualityView = function() {
     window.switchFFBSubTab(window.activeFFBSubTab || 'loose');
-
-    const canInput = window.hasPermission ? (window.hasPermission('ffb_quality', 'input') || window.hasPermission('ffb_quality', 'edit')) : false;
-    document.querySelectorAll('#view-container button[onclick*="openFFB"], #view-container .btn-success').forEach(el => {
-        el.style.display = canInput ? 'inline-flex' : 'none';
-    });
 };
 
 window.calculateFFBAverages = function() {
@@ -2508,8 +2555,8 @@ window.renderFFBTable = function(isSingleDay = true) {
     }
     const getAbbr = (estName) => abbrMap[estName] || (estName ? estName.replace(' Estate', 'E') : '-');
     
-    const canDelete = window.hasPermission ? window.hasPermission('ffb_quality', 'delete') : false;
-    const canEdit = window.hasPermission ? window.hasPermission('ffb_quality', 'edit') : false;
+    const canDelete = window.hasPermission ? window.hasPermission('ffb_loose', 'delete') : false;
+    const canEdit = window.hasPermission ? window.hasPermission('ffb_loose', 'edit') : false;
 
     window.ffbQualityData.forEach((data, index) => {
         const tr = document.createElement('tr');
@@ -2960,8 +3007,8 @@ window.renderFFBCropTable = function(isSingleDay = true) {
     }
     const getAbbr = (estName) => abbrMap[estName] || (estName ? estName.replace(' Estate', 'E') : '-');
 
-    const canDelete = window.hasPermission ? window.hasPermission('ffb_quality', 'delete') : false;
-    const canEdit = window.hasPermission ? window.hasPermission('ffb_quality', 'edit') : false;
+    const canDelete = window.hasPermission ? window.hasPermission('ffb_crop', 'delete') : false;
+    const canEdit = window.hasPermission ? window.hasPermission('ffb_crop', 'edit') : false;
 
     if (isSingleDay) {
         rawTable.style.display = 'table';
@@ -6046,7 +6093,21 @@ window.haccpCpoData = [];
 
 // Sub-Tab Switcher
 window.switchHaccpSubTab = function(tabId) {
-    window.activeHaccpSubTab = tabId;
+    const canViewHygiene = window.hasPermission ? window.hasPermission('haccp_hygiene', 'view') : true;
+    const canViewCpo = window.hasPermission ? window.hasPermission('haccp_cpo_tank', 'view') : true;
+
+    const btnHyg = document.getElementById('tab-btn-haccp-hygiene');
+    const btnCpo = document.getElementById('tab-btn-haccp-cpo-tank');
+    if (btnHyg) btnHyg.style.display = canViewHygiene ? 'flex' : 'none';
+    if (btnCpo) btnCpo.style.display = canViewCpo ? 'flex' : 'none';
+
+    let targetTab = tabId || 'hygiene';
+    if (targetTab === 'hygiene' && !canViewHygiene && canViewCpo) {
+        targetTab = 'cpo_tank';
+    } else if (targetTab === 'cpo_tank' && !canViewCpo && canViewHygiene) {
+        targetTab = 'hygiene';
+    }
+    window.activeHaccpSubTab = targetTab;
     
     // Deactivate all
     document.querySelectorAll('#view-container .subsheet-tab-btn, .subsheet-tab-btn').forEach(btn => {
@@ -6060,23 +6121,23 @@ window.switchHaccpSubTab = function(tabId) {
     });
     
     // Activate target
-    const btn = document.getElementById('tab-btn-haccp-' + (tabId === 'cpo_tank' ? 'cpo-tank' : 'hygiene'));
+    const btn = document.getElementById('tab-btn-haccp-' + (targetTab === 'cpo_tank' ? 'cpo-tank' : 'hygiene'));
     if (btn) {
         btn.classList.add('active');
         btn.style.background = '#0284c7';
         btn.style.color = '#ffffff';
     }
     
-    const content = document.getElementById('haccp-subsheet-' + (tabId === 'cpo_tank' ? 'cpo-tank' : 'hygiene'));
+    const content = document.getElementById('haccp-subsheet-' + (targetTab === 'cpo_tank' ? 'cpo-tank' : 'hygiene'));
     if (content) {
         content.classList.add('active');
         content.style.display = 'block';
     }
     
     // Load data for active tab
-    if (tabId === 'hygiene') {
+    if (targetTab === 'hygiene') {
         window.loadHaccpHygieneData();
-    } else if (tabId === 'cpo_tank') {
+    } else if (targetTab === 'cpo_tank') {
         window.loadHaccpCpoData();
     }
 };
@@ -6103,7 +6164,7 @@ window.renderHACCPView = function() {
 // =========================================================================
 
 window.loadHaccpHygieneData = async function() {
-    const canInput = window.hasPermission ? (window.hasPermission('haccp', 'input') || window.hasPermission('haccp', 'edit')) : false;
+    const canInput = window.hasPermission ? (window.hasPermission('haccp_hygiene', 'input') || window.hasPermission('haccp_hygiene', 'edit')) : false;
     document.querySelectorAll('button[onclick="openHaccpHygieneInputModal()"]').forEach(el => {
         el.style.display = canInput ? 'inline-flex' : 'none';
     });
@@ -6378,7 +6439,7 @@ window.printHaccpHygieneRecap = function() {
 // =========================================================================
 
 window.loadHaccpCpoData = async function() {
-    const canInput = window.hasPermission ? (window.hasPermission('haccp', 'input') || window.hasPermission('haccp', 'edit')) : false;
+    const canInput = window.hasPermission ? (window.hasPermission('haccp_cpo_tank', 'input') || window.hasPermission('haccp_cpo_tank', 'edit')) : false;
     document.querySelectorAll('button[onclick="openHaccpCpoInputModal()"]').forEach(el => {
         el.style.display = canInput ? 'inline-flex' : 'none';
     });
