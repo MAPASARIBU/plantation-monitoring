@@ -174,7 +174,7 @@ const loadUsers = async () => {
                     'office head assistant', 'manager', 'manager mill', 'supervisor mill', 
                     'askep', 'assistant', 'office assistant (oaa)', 'office assistant mill', 
                     'mandor', 'krani divisi', 'krani mill', 'grading', 'analis', 'supir', 
-                    'security', 'security mill'
+                    'security', 'security mill', 'boiler operator', 'document control'
                 ];
                 db.users = allUsers.filter(u => u.role && pmRoles.includes(u.role.trim().toLowerCase()));
                 if (document.getElementById('tbody-users')) renderUsersTable();
@@ -239,11 +239,18 @@ const checkAuth = () => {
         loadData();
         if ((currentUser.role && currentUser.role.toLowerCase() === 'admin')) loadUsers();
         loadMasterData().then(() => {
-            // Navigate based on role
+            // Navigate based on role / permission
             if(currentUser.role === 'Supir' || currentUser.role === 'Security') {
                 navigate('vehicle');
             } else if ((currentUser.role && currentUser.role.toLowerCase() === 'admin')) {
                 navigate('users');
+            } else if (currentUser.role === 'Boiler Operator' || currentUser.role === 'Document Control') {
+                if (window.hasPermission && window.hasPermission('dashboard', 'view')) {
+                    navigate('dashboard');
+                } else {
+                    const firstAllowed = ['processing', 'water', 'ffb_quality', 'haccp', 'dashboard', 'vehicle', 'tonase', 'mill_dashboard', 'pemupukan', 'upkeep', 'harvesting'].find(m => !window.hasPermission || window.hasPermission(m, 'view')) || 'processing';
+                    navigate(firstAllowed);
+                }
             } else {
                 navigate('dashboard');
             }
@@ -484,6 +491,13 @@ function defaultHasPermissionFallback(role, module, action) {
         if (['ffb_quality', 'processing', 'water', 'tonase', 'vehicle', 'mill_dashboard', 'dashboard', 'haccp'].includes(module)) {
             return true;
         }
+    }
+
+    if (cleanRole === 'boiler operator' || cleanRole === 'document control') {
+        if (['processing', 'water', 'ffb_quality', 'haccp'].includes(module)) {
+            return action !== 'delete';
+        }
+        return false;
     }
     
     const readOnlyRoles = ['senior field manager', 'director', 'senior mill manager', 'office head assistant'];
@@ -2924,6 +2938,8 @@ Object.assign(views, {
                                     <option>Supir</option>
                                     <option>Security</option>
                                     <option>Security Mill</option>
+                                    <option>Boiler Operator</option>
+                                    <option>Document Control</option>
                                 </select>
                             </div>
                             <div class="form-group">
@@ -3032,6 +3048,18 @@ Object.assign(views, {
         </div>
     `,
     processing: `
+<!-- Sub-Sheet Navigation Tabs -->
+<div class="subsheet-tab-bar">
+    <button class="subsheet-tab-btn active" id="tab-btn-proc-main" onclick="switchProcessingSubTab('main')">
+        <i class="fa-solid fa-flask"></i> Liquid & FFA Monitoring
+    </button>
+    <button class="subsheet-tab-btn" id="tab-btn-proc-smoke" onclick="switchProcessingSubTab('smoke')">
+        <i class="fa-solid fa-smog"></i> Smoke Density Chimney Boiler
+    </button>
+</div>
+
+<!-- SUB-SHEET 1: LIQUID & FFA MONITORING -->
+<div id="proc-subsheet-main" class="subsheet-content active">
 <div class="content-header">
     <div style="display: flex; gap: 15px; align-items: center; flex-wrap: wrap;">
         <input type="date" id="p-date" class="form-control" style="width: auto;" onchange="loadProcessingData()">
@@ -3092,6 +3120,122 @@ Object.assign(views, {
 
 </div>
 
+
+</div>
+
+<!-- SUB-SHEET 2: SMOKE DENSITY CHIMNEY BOILER -->
+<div id="proc-subsheet-smoke" class="subsheet-content">
+    <div class="content-header" style="margin-bottom: 15px;">
+        <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: #ffffff; padding: 14px 18px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); border: 1px solid #e2e8f0;">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <label style="font-weight: 600; font-size: 0.85rem; color: #334155; margin: 0;"><i class="fa-regular fa-calendar" style="color: var(--primary-color);"></i> Dari:</label>
+                <input type="date" id="sd-start-date" class="form-control" style="width: auto; padding: 6px 10px;" onchange="loadSmokeDensityData()">
+                <label style="font-weight: 600; font-size: 0.85rem; color: #334155; margin: 0;">s/d:</label>
+                <input type="date" id="sd-end-date" class="form-control" style="width: auto; padding: 6px 10px;" onchange="loadSmokeDensityData()">
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <label style="font-weight: 600; font-size: 0.85rem; color: #334155; margin: 0;"><i class="fa-solid fa-fire-burner" style="color: var(--primary-color);"></i> Boiler No:</label>
+                <select id="sd-filter-boiler" class="form-control" style="width: auto; padding: 6px 12px; font-weight: 600;" onchange="loadSmokeDensityData()">
+                    <option value="all">Semua Boiler (Boiler 1, 2 & 3)</option>
+                    <option value="1">Boiler No. 1</option>
+                    <option value="2">Boiler No. 2</option>
+                    <option value="3">Boiler No. 3</option>
+                    <option value="1,2">Boiler No. 1 & 2</option>
+                    <option value="1,3">Boiler No. 1 & 3</option>
+                    <option value="2,3">Boiler No. 2 & 3</option>
+                </select>
+            </div>
+
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-left: auto;">
+                <button class="btn btn-primary" onclick="loadSmokeDensityData()"><i class="fa-solid fa-rotate"></i> Tampilkan</button>
+                <button class="btn btn-info" onclick="resetSmokeDensityToday()" title="Tampilkan Data Hari Ini (Today)"><i class="fa-solid fa-calendar-day"></i> Today</button>
+                <button class="btn btn-success btn-tonase-action" id="btn-input-smoke-density" onclick="openSmokeDensityModal()"><i class="fa-solid fa-plus"></i> Input Update</button>
+                <button class="btn btn-secondary" onclick="printTable('smoke-density-wrapper', 'Laporan Monitoring Smoke Density Chimney Boiler')"><i class="fa-solid fa-print"></i> Print</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="glass-card" style="overflow-x: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
+            <div>
+                <h3 style="margin: 0;"><i class="fa-solid fa-smog" style="color: var(--primary-color); margin-right: 8px;"></i>Tabel Smoke Density Chimney Boiler</h3>
+                <p style="margin: 4px 0 0 0; font-size: 0.82rem; color: #64748b;">Monitoring Opacity (%) Chimney Boiler setiap 30 menit (Update Today & Historical Range Tanggal)</p>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <span id="sd-filter-badge" style="background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; padding: 5px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600;">
+                    Hari Ini • Semua Boiler (1, 2, 3)
+                </span>
+            </div>
+        </div>
+
+        <div class="table-responsive" id="smoke-density-wrapper" style="width: 100%;">
+            <table class="data-table" id="smoke-density-table" style="width: 100%;">
+                <thead>
+                    <tr>
+                        <th style="text-align: center; width: 22%;">Tanggal</th>
+                        <th style="text-align: center; width: 22%;">Boiler No</th>
+                        <th style="text-align: center; width: 22%;">Time (Tiap 30 Menit)</th>
+                        <th style="text-align: center; width: 22%;">Opacity (%)</th>
+                        <th id="sd-th-aksi" style="text-align: center; width: 12%;">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody id="smoke-density-tbody">
+                    <!-- Generated via JS -->
+                </tbody>
+                <tfoot id="smoke-density-tfoot">
+                    <!-- Generated via JS -->
+                </tfoot>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Input Update Smoke Density -->
+<div class="modal-overlay" id="modal-input-smoke-density" style="display:none; z-index:9999;">
+    <div class="modal-content" style="max-width: 520px; width: 92%; padding: 24px; border-radius: 14px;">
+        <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px;">
+            <h3 style="margin:0; font-size: 1.15rem; color: #0f172a;"><i class="fa-solid fa-smog" style="color: var(--primary-color); margin-right: 8px;"></i>Input Update Smoke Density</h3>
+            <button type="button" class="modal-close" onclick="document.getElementById('modal-input-smoke-density').style.display='none'">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group" style="margin-bottom: 15px;">
+                <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155;">Tanggal <span style="font-weight:400; font-size:0.8rem; color:#64748b;">(Otomatis hari ini, bisa pilih tanggal tertentu)</span></label>
+                <input type="date" id="msd-date" class="form-control" style="width: 100%;" onchange="loadSmokeDensitySlotValue()">
+            </div>
+
+            <div class="form-group" style="margin-bottom: 15px;">
+                <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155;">Pilihan Boiler No (1, 2, 3)</label>
+                <select id="msd-boiler" class="form-control" style="width: 100%; font-weight: 600;" onchange="loadSmokeDensitySlotValue()">
+                    <option value="1">Boiler No. 1</option>
+                    <option value="2">Boiler No. 2</option>
+                    <option value="3">Boiler No. 3</option>
+                </select>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 15px;">
+                <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155;">Pilihan Jam (24 Jam - Tiap 30 Menit)</label>
+                <select id="msd-time" class="form-control" style="width: 100%; font-weight: 600;" onchange="loadSmokeDensitySlotValue()">
+                    <option value="00:00">00:00</option><option value="00:30">00:30</option><option value="01:00">01:00</option><option value="01:30">01:30</option><option value="02:00">02:00</option><option value="02:30">02:30</option><option value="03:00">03:00</option><option value="03:30">03:30</option><option value="04:00">04:00</option><option value="04:30">04:30</option><option value="05:00">05:00</option><option value="05:30">05:30</option><option value="06:00">06:00</option><option value="06:30">06:30</option><option value="07:00">07:00</option><option value="07:30">07:30</option><option value="08:00">08:00</option><option value="08:30">08:30</option><option value="09:00">09:00</option><option value="09:30">09:30</option><option value="10:00">10:00</option><option value="10:30">10:30</option><option value="11:00">11:00</option><option value="11:30">11:30</option><option value="12:00">12:00</option><option value="12:30">12:30</option><option value="13:00">13:00</option><option value="13:30">13:30</option><option value="14:00">14:00</option><option value="14:30">14:30</option><option value="15:00">15:00</option><option value="15:30">15:30</option><option value="16:00">16:00</option><option value="16:30">16:30</option><option value="17:00">17:00</option><option value="17:30">17:30</option><option value="18:00">18:00</option><option value="18:30">18:30</option><option value="19:00">19:00</option><option value="19:30">19:30</option><option value="20:00">20:00</option><option value="20:30">20:30</option><option value="21:00">21:00</option><option value="21:30">21:30</option><option value="22:00">22:00</option><option value="22:30">22:30</option><option value="23:00">23:00</option><option value="23:30">23:30</option>
+                </select>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 15px;">
+                <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155;">Nilai Opacity (%)</label>
+                <div style="position: relative; display: flex; align-items: center;">
+                    <input type="number" step="any" min="0" max="100" id="msd-opacity" class="form-control" placeholder="Masukkan nilai Opacity (%)..." style="width: 100%; padding-right: 40px; font-weight: 600; font-size: 1rem;" onkeydown="if(event.key==='Enter'){event.preventDefault(); window.saveSmokeDensityData();}">
+                    <span style="position: absolute; right: 14px; font-weight: 700; color: #64748b;">%</span>
+                </div>
+                <div id="msd-slot-info" style="margin-top: 6px; font-size: 0.8rem; color: #64748b;"></div>
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; border-top: 1px solid #e2e8f0; padding-top: 14px;">
+                <button type="button" class="btn" style="background: #e2e8f0; color: #334155;" onclick="document.getElementById('modal-input-smoke-density').style.display='none'">Batal</button>
+                <button type="button" class="btn btn-success" onclick="saveSmokeDensityData()"><i class="fa-solid fa-floppy-disk"></i> Simpan Update</button>
+            </div>
+        </div>
+    </div>
+</div>
 <!-- Modal Input Liquid -->
 <div class="modal-overlay" id="modal-input-liquid" style="display:none; z-index:9999;">
     <div class="modal-content" style="max-width: 900px; width:90%; padding:20px;">
@@ -5559,6 +5703,8 @@ window.promptEditUser = async (id) => {
                         <option value="Supir" ${user.role === 'Supir' ? 'selected' : ''}>Supir</option>
                         <option value="Security" ${user.role === 'Security' ? 'selected' : ''}>Security</option>
                         <option value="Security Mill" ${user.role === 'Security Mill' ? 'selected' : ''}>Security Mill</option>
+                        <option value="Boiler Operator" ${user.role === 'Boiler Operator' ? 'selected' : ''}>Boiler Operator</option>
+                        <option value="Document Control" ${user.role === 'Document Control' ? 'selected' : ''}>Document Control</option>
                     </select>
                 </div>
                 <div class="form-group">
@@ -8080,7 +8226,9 @@ const allSystemRoles = [
     'Analis',
     'Supir',
     'Security',
-    'Security Mill'
+    'Security Mill',
+    'Boiler Operator',
+    'Document Control'
 ];
 
 window.populateRoleFilterDropdown = () => {
@@ -16255,6 +16403,18 @@ window.views = window.views || (typeof views !== 'undefined' ? views : {});
 
 // 1. PROCESSING VIEW
 views.processing = `
+<!-- Sub-Sheet Navigation Tabs -->
+<div class="subsheet-tab-bar">
+    <button class="subsheet-tab-btn active" id="tab-btn-proc-main" onclick="switchProcessingSubTab('main')">
+        <i class="fa-solid fa-flask"></i> Liquid & FFA Monitoring
+    </button>
+    <button class="subsheet-tab-btn" id="tab-btn-proc-smoke" onclick="switchProcessingSubTab('smoke')">
+        <i class="fa-solid fa-smog"></i> Smoke Density Chimney Boiler
+    </button>
+</div>
+
+<!-- SUB-SHEET 1: LIQUID & FFA MONITORING -->
+<div id="proc-subsheet-main" class="subsheet-content active">
 <div class="content-header">
     <div style="display: flex; gap: 15px; align-items: center; flex-wrap: wrap;">
         <input type="date" id="p-date" class="form-control" style="width: auto;" onchange="loadProcessingData()">
@@ -16315,6 +16475,122 @@ views.processing = `
 
 </div>
 
+
+</div>
+
+<!-- SUB-SHEET 2: SMOKE DENSITY CHIMNEY BOILER -->
+<div id="proc-subsheet-smoke" class="subsheet-content">
+    <div class="content-header" style="margin-bottom: 15px;">
+        <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: #ffffff; padding: 14px 18px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); border: 1px solid #e2e8f0;">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <label style="font-weight: 600; font-size: 0.85rem; color: #334155; margin: 0;"><i class="fa-regular fa-calendar" style="color: var(--primary-color);"></i> Dari:</label>
+                <input type="date" id="sd-start-date" class="form-control" style="width: auto; padding: 6px 10px;" onchange="loadSmokeDensityData()">
+                <label style="font-weight: 600; font-size: 0.85rem; color: #334155; margin: 0;">s/d:</label>
+                <input type="date" id="sd-end-date" class="form-control" style="width: auto; padding: 6px 10px;" onchange="loadSmokeDensityData()">
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <label style="font-weight: 600; font-size: 0.85rem; color: #334155; margin: 0;"><i class="fa-solid fa-fire-burner" style="color: var(--primary-color);"></i> Boiler No:</label>
+                <select id="sd-filter-boiler" class="form-control" style="width: auto; padding: 6px 12px; font-weight: 600;" onchange="loadSmokeDensityData()">
+                    <option value="all">Semua Boiler (Boiler 1, 2 & 3)</option>
+                    <option value="1">Boiler No. 1</option>
+                    <option value="2">Boiler No. 2</option>
+                    <option value="3">Boiler No. 3</option>
+                    <option value="1,2">Boiler No. 1 & 2</option>
+                    <option value="1,3">Boiler No. 1 & 3</option>
+                    <option value="2,3">Boiler No. 2 & 3</option>
+                </select>
+            </div>
+
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-left: auto;">
+                <button class="btn btn-primary" onclick="loadSmokeDensityData()"><i class="fa-solid fa-rotate"></i> Tampilkan</button>
+                <button class="btn btn-info" onclick="resetSmokeDensityToday()" title="Tampilkan Data Hari Ini (Today)"><i class="fa-solid fa-calendar-day"></i> Today</button>
+                <button class="btn btn-success btn-tonase-action" id="btn-input-smoke-density" onclick="openSmokeDensityModal()"><i class="fa-solid fa-plus"></i> Input Update</button>
+                <button class="btn btn-secondary" onclick="printTable('smoke-density-wrapper', 'Laporan Monitoring Smoke Density Chimney Boiler')"><i class="fa-solid fa-print"></i> Print</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="glass-card" style="overflow-x: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
+            <div>
+                <h3 style="margin: 0;"><i class="fa-solid fa-smog" style="color: var(--primary-color); margin-right: 8px;"></i>Tabel Smoke Density Chimney Boiler</h3>
+                <p style="margin: 4px 0 0 0; font-size: 0.82rem; color: #64748b;">Monitoring Opacity (%) Chimney Boiler setiap 30 menit (Update Today & Historical Range Tanggal)</p>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <span id="sd-filter-badge" style="background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; padding: 5px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600;">
+                    Hari Ini • Semua Boiler (1, 2, 3)
+                </span>
+            </div>
+        </div>
+
+        <div class="table-responsive" id="smoke-density-wrapper" style="width: 100%;">
+            <table class="data-table" id="smoke-density-table" style="width: 100%;">
+                <thead>
+                    <tr>
+                        <th style="text-align: center; width: 22%;">Tanggal</th>
+                        <th style="text-align: center; width: 22%;">Boiler No</th>
+                        <th style="text-align: center; width: 22%;">Time (Tiap 30 Menit)</th>
+                        <th style="text-align: center; width: 22%;">Opacity (%)</th>
+                        <th id="sd-th-aksi" style="text-align: center; width: 12%;">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody id="smoke-density-tbody">
+                    <!-- Generated via JS -->
+                </tbody>
+                <tfoot id="smoke-density-tfoot">
+                    <!-- Generated via JS -->
+                </tfoot>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Input Update Smoke Density -->
+<div class="modal-overlay" id="modal-input-smoke-density" style="display:none; z-index:9999;">
+    <div class="modal-content" style="max-width: 520px; width: 92%; padding: 24px; border-radius: 14px;">
+        <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px;">
+            <h3 style="margin:0; font-size: 1.15rem; color: #0f172a;"><i class="fa-solid fa-smog" style="color: var(--primary-color); margin-right: 8px;"></i>Input Update Smoke Density</h3>
+            <button type="button" class="modal-close" onclick="document.getElementById('modal-input-smoke-density').style.display='none'">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group" style="margin-bottom: 15px;">
+                <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155;">Tanggal <span style="font-weight:400; font-size:0.8rem; color:#64748b;">(Otomatis hari ini, bisa pilih tanggal tertentu)</span></label>
+                <input type="date" id="msd-date" class="form-control" style="width: 100%;" onchange="loadSmokeDensitySlotValue()">
+            </div>
+
+            <div class="form-group" style="margin-bottom: 15px;">
+                <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155;">Pilihan Boiler No (1, 2, 3)</label>
+                <select id="msd-boiler" class="form-control" style="width: 100%; font-weight: 600;" onchange="loadSmokeDensitySlotValue()">
+                    <option value="1">Boiler No. 1</option>
+                    <option value="2">Boiler No. 2</option>
+                    <option value="3">Boiler No. 3</option>
+                </select>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 15px;">
+                <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155;">Pilihan Jam (24 Jam - Tiap 30 Menit)</label>
+                <select id="msd-time" class="form-control" style="width: 100%; font-weight: 600;" onchange="loadSmokeDensitySlotValue()">
+                    <option value="00:00">00:00</option><option value="00:30">00:30</option><option value="01:00">01:00</option><option value="01:30">01:30</option><option value="02:00">02:00</option><option value="02:30">02:30</option><option value="03:00">03:00</option><option value="03:30">03:30</option><option value="04:00">04:00</option><option value="04:30">04:30</option><option value="05:00">05:00</option><option value="05:30">05:30</option><option value="06:00">06:00</option><option value="06:30">06:30</option><option value="07:00">07:00</option><option value="07:30">07:30</option><option value="08:00">08:00</option><option value="08:30">08:30</option><option value="09:00">09:00</option><option value="09:30">09:30</option><option value="10:00">10:00</option><option value="10:30">10:30</option><option value="11:00">11:00</option><option value="11:30">11:30</option><option value="12:00">12:00</option><option value="12:30">12:30</option><option value="13:00">13:00</option><option value="13:30">13:30</option><option value="14:00">14:00</option><option value="14:30">14:30</option><option value="15:00">15:00</option><option value="15:30">15:30</option><option value="16:00">16:00</option><option value="16:30">16:30</option><option value="17:00">17:00</option><option value="17:30">17:30</option><option value="18:00">18:00</option><option value="18:30">18:30</option><option value="19:00">19:00</option><option value="19:30">19:30</option><option value="20:00">20:00</option><option value="20:30">20:30</option><option value="21:00">21:00</option><option value="21:30">21:30</option><option value="22:00">22:00</option><option value="22:30">22:30</option><option value="23:00">23:00</option><option value="23:30">23:30</option>
+                </select>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 15px;">
+                <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155;">Nilai Opacity (%)</label>
+                <div style="position: relative; display: flex; align-items: center;">
+                    <input type="number" step="any" min="0" max="100" id="msd-opacity" class="form-control" placeholder="Masukkan nilai Opacity (%)..." style="width: 100%; padding-right: 40px; font-weight: 600; font-size: 1rem;" onkeydown="if(event.key==='Enter'){event.preventDefault(); window.saveSmokeDensityData();}">
+                    <span style="position: absolute; right: 14px; font-weight: 700; color: #64748b;">%</span>
+                </div>
+                <div id="msd-slot-info" style="margin-top: 6px; font-size: 0.8rem; color: #64748b;"></div>
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; border-top: 1px solid #e2e8f0; padding-top: 14px;">
+                <button type="button" class="btn" style="background: #e2e8f0; color: #334155;" onclick="document.getElementById('modal-input-smoke-density').style.display='none'">Batal</button>
+                <button type="button" class="btn btn-success" onclick="saveSmokeDensityData()"><i class="fa-solid fa-floppy-disk"></i> Simpan Update</button>
+            </div>
+        </div>
+    </div>
+</div>
 <!-- Modal Input Liquid -->
 <div class="modal-overlay" id="modal-input-liquid" style="display:none; z-index:9999;">
     <div class="modal-content" style="max-width: 900px; width:90%; padding:20px;">
@@ -16501,11 +16777,17 @@ window.renderProcessingView = function() {
     if (!document.getElementById('p-date').value) {
         document.getElementById('p-date').value = window.getLocalDate();
     }
+    window.initSmokeDensityFiltersIfNeeded();
     window.loadProcessingData();
+    window.loadSmokeDensityData();
+    if (typeof window.switchProcessingSubTab === 'function') {
+        window.switchProcessingSubTab(window.activeProcessingSubTab || 'main');
+    }
     
     // Disable inputs for read-only roles
     const readOnlyRoles = ['Senior Field Manager', 'Director', 'Senior Mill Manager', 'Office Head Assistant'];
-    if (window.currentUser && readOnlyRoles.includes(window.currentUser.role)) {
+    const canInput = window.hasPermission ? window.hasPermission('processing', 'input') : !(window.currentUser && readOnlyRoles.includes(window.currentUser.role));
+    if (!canInput || (window.currentUser && readOnlyRoles.includes(window.currentUser.role))) {
         document.querySelectorAll('#view-container .btn-success, #view-container .btn-tonase-action').forEach(el => el.style.display = 'none');
     }
 };
@@ -17149,6 +17431,393 @@ window.saveFfaHour = async function() {
     }
 };
 
+window.activeProcessingSubTab = window.activeProcessingSubTab || 'main';
+window.currentSmokeDensityData = [];
+
+window.switchProcessingSubTab = function(tabName) {
+    window.activeProcessingSubTab = tabName || 'main';
+    const btnMain = document.getElementById('tab-btn-proc-main');
+    const btnSmoke = document.getElementById('tab-btn-proc-smoke');
+    const contentMain = document.getElementById('proc-subsheet-main');
+    const contentSmoke = document.getElementById('proc-subsheet-smoke');
+
+    if (btnMain && btnSmoke && contentMain && contentSmoke) {
+        if (window.activeProcessingSubTab === 'smoke') {
+            btnMain.classList.remove('active');
+            btnSmoke.classList.add('active');
+            contentMain.classList.remove('active');
+            contentSmoke.classList.add('active');
+            window.initSmokeDensityFiltersIfNeeded();
+            window.loadSmokeDensityData();
+        } else {
+            btnSmoke.classList.remove('active');
+            btnMain.classList.add('active');
+            contentSmoke.classList.remove('active');
+            contentMain.classList.add('active');
+        }
+    }
+};
+
+window.initSmokeDensityFiltersIfNeeded = function() {
+    const today = window.getLocalDate();
+    const startEl = document.getElementById('sd-start-date');
+    const endEl = document.getElementById('sd-end-date');
+    const boilerEl = document.getElementById('sd-filter-boiler');
+    if (startEl && !startEl.value) startEl.value = today;
+    if (endEl && !endEl.value) endEl.value = today;
+    if (boilerEl && !boilerEl.value) boilerEl.value = 'all';
+};
+
+window.resetSmokeDensityToday = function() {
+    const today = window.getLocalDate();
+    const startEl = document.getElementById('sd-start-date');
+    const endEl = document.getElementById('sd-end-date');
+    const boilerEl = document.getElementById('sd-filter-boiler');
+    if (startEl) startEl.value = today;
+    if (endEl) endEl.value = today;
+    if (boilerEl) boilerEl.value = 'all';
+    window.loadSmokeDensityData();
+};
+
+window.formatSmokeDateIndo = function(dateStr) {
+    if (!dateStr) return '-';
+    const parts = String(dateStr).split('-');
+    if (parts.length !== 3) return dateStr;
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+};
+
+window.loadSmokeDensityData = async function() {
+    window.initSmokeDensityFiltersIfNeeded();
+    const startEl = document.getElementById('sd-start-date');
+    const endEl = document.getElementById('sd-end-date');
+    const boilerEl = document.getElementById('sd-filter-boiler');
+    if (!startEl || !endEl) return;
+
+    let startDate = startEl.value || window.getLocalDate();
+    let endDate = endEl.value || startDate;
+    if (endDate < startDate) {
+        endDate = startDate;
+        endEl.value = startDate;
+    }
+    const boilerNo = boilerEl ? boilerEl.value : 'all';
+
+    let mill = window.currentUser ? window.currentUser.estate : null;
+    if (!mill || !mill.endsWith('Mill')) mill = 'Bunga Tanjung Mill';
+
+    // Update badge
+    const badgeEl = document.getElementById('sd-filter-badge');
+    if (badgeEl) {
+        const today = window.getLocalDate();
+        const dateLabel = (startDate === today && endDate === today)
+            ? `Today (${window.formatSmokeDateIndo(today)})`
+            : (startDate === endDate ? window.formatSmokeDateIndo(startDate) : `${window.formatSmokeDateIndo(startDate)} s/d ${window.formatSmokeDateIndo(endDate)}`);
+        const boilerLabel = boilerNo === 'all' ? 'Semua Boiler (1, 2 & 3)' : `Boiler No. ${boilerNo.replace(/,/g, ' & ')}`;
+        badgeEl.textContent = `${dateLabel} • ${boilerLabel}`;
+    }
+
+    try {
+        const q = `?mill=${encodeURIComponent(mill)}&startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}&boilerNo=${encodeURIComponent(boilerNo)}`;
+        const res = await fetch(`/api/processing/smoke-density${q}`);
+        if (res.ok) {
+            const rows = await res.json();
+            window.currentSmokeDensityData = Array.isArray(rows) ? rows : [];
+        } else {
+            window.currentSmokeDensityData = [];
+        }
+    } catch (err) {
+        console.error('Error loading smoke density data:', err);
+        window.currentSmokeDensityData = [];
+    }
+
+    window.renderSmokeDensityTable();
+};
+
+window.renderSmokeDensityTable = function() {
+    const tbody = document.getElementById('smoke-density-tbody');
+    const tfoot = document.getElementById('smoke-density-tfoot');
+    const thAksi = document.getElementById('sd-th-aksi');
+    if (!tbody) return;
+
+    let hasEdit = window.hasPermission && window.hasPermission('processing', 'edit');
+    let hasDelete = window.hasPermission && window.hasPermission('processing', 'delete');
+    let isMaster = window.currentUser && window.currentUser.role && window.currentUser.role.toLowerCase() === 'admin';
+    if (isMaster) { hasEdit = true; hasDelete = true; }
+
+    const showActions = Boolean(hasEdit || hasDelete);
+    if (thAksi) {
+        thAksi.style.display = showActions ? '' : 'none';
+    }
+
+    const rows = [...(window.currentSmokeDensityData || [])].sort((a, b) => {
+        if (a.date !== b.date) return (a.date || '').localeCompare(b.date || '');
+        if (a.time_slot !== b.time_slot) return (a.time_slot || '').localeCompare(b.time_slot || '');
+        return (parseInt(a.boiler_no) || 0) - (parseInt(b.boiler_no) || 0);
+    });
+
+    const boilerColors = {
+        1: { bg: '#dbeafe', color: '#1d4ed8', border: '#93c5fd' },
+        2: { bg: '#fef3c7', color: '#b45309', border: '#fcd34d' },
+        3: { bg: '#ede9fe', color: '#6d28d9', border: '#c4b5fd' }
+    };
+
+    let html = '';
+    if (rows.length === 0) {
+        html += `<tr>
+            <td colspan="${showActions ? 5 : 4}" style="text-align: center; padding: 20px; color: #64748b; font-style: italic;">
+                Belum ada data input Smoke Density untuk filter tanggal & Boiler ini. Klik tombol <strong>+ Input Update</strong> untuk menambahkan data.
+            </td>
+        </tr>`;
+    } else {
+        rows.forEach(r => {
+            const bNo = parseInt(r.boiler_no) || 1;
+            const bStyle = boilerColors[bNo] || boilerColors[1];
+            const opacityVal = (r.opacity !== null && r.opacity !== undefined && r.opacity !== '') ? parseFloat(r.opacity).toFixed(2).replace(/\.00$/, '') : '-';
+
+            let actionsHtml = '';
+            if (showActions) {
+                actionsHtml = `<td style="text-align: center; vertical-align: middle;">
+                    <div style="display: flex; gap: 6px; justify-content: center;">
+                        ${hasEdit ? `<button class="btn btn-sm btn-primary" title="Edit / Update" onclick="openSmokeDensityModal({ date: '${r.date}', boiler_no: ${bNo}, time_slot: '${r.time_slot}', opacity: '${r.opacity !== null && r.opacity !== undefined ? r.opacity : ''}' })"><i class="fa-solid fa-pen"></i></button>` : ''}
+                        ${hasDelete ? `<button class="btn btn-sm btn-danger" title="Hapus" onclick="deleteSmokeDensityRow(${r.id})"><i class="fa-solid fa-trash"></i></button>` : ''}
+                    </div>
+                </td>`;
+            }
+
+            html += `<tr>
+                <td style="text-align: center; font-weight: 600;">${window.formatSmokeDateIndo(r.date)}</td>
+                <td style="text-align: center;">
+                    <span style="display: inline-block; padding: 3px 12px; border-radius: 999px; font-weight: 700; font-size: 0.82rem; background: ${bStyle.bg}; color: ${bStyle.color}; border: 1px solid ${bStyle.border};">
+                        Boiler ${bNo}
+                    </span>
+                </td>
+                <td style="text-align: center; font-weight: 600;">${r.time_slot || '-'}</td>
+                <td style="text-align: center; font-weight: 700; color: #0f172a;">${opacityVal !== '-' ? opacityVal + ' %' : '-'}</td>
+                ${actionsHtml}
+            </tr>`;
+        });
+    }
+
+    // Pad empty rows to keep table visually consistent
+    const minRows = 5;
+    const currentRowCount = rows.length === 0 ? 1 : rows.length;
+    const emptyRowsCount = Math.max(0, minRows - currentRowCount);
+    for (let i = 0; i < emptyRowsCount; i++) {
+        html += `<tr>
+            <td style="height: 30px;"></td>
+            <td></td>
+            <td></td>
+            <td></td>
+            ${showActions ? '<td></td>' : ''}
+        </tr>`;
+    }
+
+    tbody.innerHTML = html;
+
+    if (tfoot) {
+        const validOpacities = rows
+            .map(r => parseFloat(r.opacity))
+            .filter(v => !isNaN(v));
+        const avgOpacity = validOpacities.length > 0
+            ? (validOpacities.reduce((acc, v) => acc + v, 0) / validOpacities.length).toFixed(2) + ' %'
+            : '-';
+
+        tfoot.innerHTML = `<tr style="background-color: #f8fafc; font-weight: 700;">
+            <td colspan="3" style="text-align: right; padding-right: 16px;">RATA-RATA OPACITY (%):</td>
+            <td style="text-align: center; color: var(--primary-color); font-size: 0.95rem;">${avgOpacity}</td>
+            ${showActions ? '<td></td>' : ''}
+        </tr>`;
+    }
+};
+
+window.getNearestHalfHourSlot = function() {
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = now.getMinutes() >= 30 ? '30' : '00';
+    return `${hh}:${mm}`;
+};
+
+window.openSmokeDensityModal = function(prefill) {
+    // Clean up any stale modal copies on document.body if view-container was re-rendered
+    const allModals = document.querySelectorAll('#modal-input-smoke-density');
+    if (allModals.length > 1) {
+        for (let i = 0; i < allModals.length - 1; i++) {
+            allModals[i].remove();
+        }
+    }
+    const modal = document.getElementById('modal-input-smoke-density');
+    if (!modal) return;
+    if (typeof document !== 'undefined' && document.body && modal.parentNode !== document.body) {
+        document.body.appendChild(modal);
+    }
+    modal.style.display = 'flex';
+
+    const dateInput = modal.querySelector('#msd-date') || document.getElementById('msd-date');
+    const boilerInput = modal.querySelector('#msd-boiler') || document.getElementById('msd-boiler');
+    const timeInput = modal.querySelector('#msd-time') || document.getElementById('msd-time');
+    const opacityInput = modal.querySelector('#msd-opacity') || document.getElementById('msd-opacity');
+
+    const defaultDate = (prefill && prefill.date) ? prefill.date : window.getLocalDate();
+    const filterBoiler = document.getElementById('sd-filter-boiler') ? document.getElementById('sd-filter-boiler').value : '1';
+    const defaultBoiler = (prefill && prefill.boiler_no)
+        ? String(prefill.boiler_no)
+        : (['1', '2', '3'].includes(filterBoiler) ? filterBoiler : '1');
+    const defaultTime = (prefill && prefill.time_slot) ? prefill.time_slot : window.getNearestHalfHourSlot();
+
+    if (dateInput) dateInput.value = defaultDate;
+    if (boilerInput) boilerInput.value = defaultBoiler;
+    if (timeInput) timeInput.value = defaultTime;
+
+    if (prefill && prefill.opacity !== undefined) {
+        if (opacityInput) opacityInput.value = prefill.opacity;
+    } else if (opacityInput) {
+        opacityInput.value = '';
+    }
+    window.loadSmokeDensitySlotValue(Boolean(prefill && prefill.opacity !== undefined));
+    setTimeout(() => {
+        if (opacityInput) opacityInput.focus();
+    }, 80);
+};
+
+window.loadSmokeDensitySlotValue = async function(keepCurrentInput) {
+    const modals = document.querySelectorAll('#modal-input-smoke-density');
+    const activeModal = Array.from(modals).find(m => m.style.display !== 'none') || modals[modals.length - 1] || document;
+    const dateInput = activeModal.querySelector('#msd-date') || document.getElementById('msd-date');
+    const boilerInput = activeModal.querySelector('#msd-boiler') || document.getElementById('msd-boiler');
+    const timeInput = activeModal.querySelector('#msd-time') || document.getElementById('msd-time');
+    const opacityInput = activeModal.querySelector('#msd-opacity') || document.getElementById('msd-opacity');
+    const infoEl = activeModal.querySelector('#msd-slot-info') || document.getElementById('msd-slot-info');
+
+    if (!dateInput || !boilerInput || !timeInput || !opacityInput) return;
+    const date = dateInput.value;
+    const boilerNo = parseInt(boilerInput.value, 10);
+    const timeSlot = timeInput.value;
+
+    let mill = window.currentUser ? window.currentUser.estate : null;
+    if (!mill || !mill.endsWith('Mill')) mill = 'Bunga Tanjung Mill';
+    if (!date || !mill || isNaN(boilerNo) || !timeSlot) return;
+
+    try {
+        const q = `?mill=${encodeURIComponent(mill)}&startDate=${encodeURIComponent(date)}&endDate=${encodeURIComponent(date)}&boilerNo=${encodeURIComponent(boilerNo)}`;
+        const res = await fetch(`/api/processing/smoke-density${q}`);
+        if (res.ok) {
+            const rows = await res.json();
+            const found = (rows || []).find(r => r.time_slot === timeSlot && parseInt(r.boiler_no, 10) === boilerNo);
+            if (found && found.opacity !== null && found.opacity !== undefined) {
+                opacityInput.value = found.opacity;
+                if (infoEl) {
+                    infoEl.innerHTML = `<span style="color:#0284c7; font-weight:600;"><i class="fa-solid fa-circle-info"></i> Data sudah ada pada jam ini (${found.opacity}%). Simpan untuk mengupdate nilai.</span>`;
+                }
+            } else {
+                if (!keepCurrentInput) opacityInput.value = '';
+                if (infoEl) {
+                    infoEl.innerHTML = `<span style="color:#64748b;">Belum ada data pada Boiler ${boilerNo} jam ${timeSlot} tanggal ${window.formatSmokeDateIndo(date)}.</span>`;
+                }
+            }
+        }
+    } catch (e) {
+        console.error('Error checking slot value:', e);
+    }
+};
+
+window.saveSmokeDensityData = async function() {
+    const modals = document.querySelectorAll('#modal-input-smoke-density');
+    const activeModal = Array.from(modals).find(m => m.style.display !== 'none') || modals[modals.length - 1] || document;
+    const dateEl = activeModal.querySelector('#msd-date') || document.getElementById('msd-date');
+    const boilerEl = activeModal.querySelector('#msd-boiler') || document.getElementById('msd-boiler');
+    const timeEl = activeModal.querySelector('#msd-time') || document.getElementById('msd-time');
+    const opacityEl = activeModal.querySelector('#msd-opacity') || document.getElementById('msd-opacity');
+    const infoEl = activeModal.querySelector('#msd-slot-info') || document.getElementById('msd-slot-info');
+
+    const date = dateEl ? dateEl.value : '';
+    const boiler_no = boilerEl ? parseInt(boilerEl.value, 10) : 1;
+    const time_slot = timeEl ? timeEl.value : '';
+    const opacityRaw = opacityEl ? String(opacityEl.value).trim().replace(',', '.') : '';
+
+    if (!date) {
+        if (infoEl) infoEl.innerHTML = '<span style="color:#dc2626; font-weight:600;">Mohon pilih Tanggal terlebih dahulu.</span>';
+        alert('Mohon pilih Tanggal terlebih dahulu.');
+        return;
+    }
+    if (!time_slot) {
+        if (infoEl) infoEl.innerHTML = '<span style="color:#dc2626; font-weight:600;">Mohon pilih Jam (Time) terlebih dahulu.</span>';
+        alert('Mohon pilih Jam (Time) terlebih dahulu.');
+        return;
+    }
+    if (opacityRaw === '' || isNaN(parseFloat(opacityRaw))) {
+        if (infoEl) infoEl.innerHTML = '<span style="color:#dc2626; font-weight:600;">Mohon masukkan Nilai Opacity (%) terlebih dahulu.</span>';
+        alert('Mohon masukkan Nilai Opacity (%) terlebih dahulu.');
+        return;
+    }
+
+    const opacity = parseFloat(opacityRaw);
+    if (opacity < 0 || opacity > 100) {
+        if (infoEl) infoEl.innerHTML = '<span style="color:#dc2626; font-weight:600;">Nilai Opacity (%) harus berada di antara 0% sampai 100%.</span>';
+        alert('Nilai Opacity (%) harus berada di antara 0% sampai 100%.');
+        return;
+    }
+
+    let mill = window.currentUser ? window.currentUser.estate : null;
+    if (!mill || !mill.endsWith('Mill')) mill = 'Bunga Tanjung Mill';
+
+    if (infoEl) {
+        infoEl.innerHTML = '<span style="color:#0284c7; font-weight:600;"><i class="fa-solid fa-spinner fa-spin"></i> Menyimpan data...</span>';
+    }
+
+    try {
+        const res = await fetch('/api/processing/smoke-density', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                date,
+                mill,
+                boiler_no,
+                time_slot,
+                opacity
+            })
+        });
+        const text = await res.text();
+        let result = {};
+        try { result = JSON.parse(text); } catch (errJson) {
+            throw new Error('Server belum merespon endpoint baru (silakan refresh halaman Ctrl+F5).');
+        }
+        if (!res.ok || !result.success) {
+            throw new Error(result.error || 'Gagal menyimpan data Smoke Density');
+        }
+
+        document.querySelectorAll('#modal-input-smoke-density').forEach(m => { m.style.display = 'none'; });
+
+        // Ensure filter range covers the saved date so the user immediately sees the updated row
+        const startEl = document.getElementById('sd-start-date');
+        const endEl = document.getElementById('sd-end-date');
+        if (startEl && endEl) {
+            if (date < startEl.value) startEl.value = date;
+            if (date > endEl.value) endEl.value = date;
+        }
+
+        await window.loadSmokeDensityData();
+    } catch (e) {
+        if (infoEl) {
+            infoEl.innerHTML = `<span style="color:#dc2626; font-weight:600;"><i class="fa-solid fa-triangle-exclamation"></i> ${e.message}</span>`;
+        }
+        alert('Gagal menyimpan data Smoke Density: ' + e.message);
+    }
+};
+
+window.deleteSmokeDensityRow = async function(id) {
+    if (!confirm('Apakah Anda yakin ingin menghapus data Smoke Density ini?')) return;
+    try {
+        const res = await fetch(`/api/processing/smoke-density/${id}`, { method: 'DELETE' });
+        const data = await res.json();
+        if (data.success) {
+            window.loadSmokeDensityData();
+        } else {
+            alert('Gagal menghapus data: ' + (data.error || 'Unknown error'));
+        }
+    } catch (err) {
+        alert('Terjadi kesalahan: ' + err.message);
+    }
+};
+
 // 2. WATER VIEW
 views.water = `
 <div class="content-header">
@@ -17399,8 +18068,8 @@ window.renderWaterView = function() {
     window.loadWaterData();
     
     // Disable inputs for read-only roles
-    const readOnlyRoles = ['Senior Field Manager', 'Director', 'Senior Mill Manager', 'Office Head Assistant'];
-    if (window.currentUser && readOnlyRoles.includes(window.currentUser.role)) {
+    const canInput = window.hasPermission ? (window.hasPermission('water', 'input') || window.hasPermission('water', 'edit')) : false;
+    if (!canInput) {
         document.querySelectorAll('#view-container .btn-success, #view-container .btn-tonase-action').forEach(el => el.style.display = 'none');
     }
 };

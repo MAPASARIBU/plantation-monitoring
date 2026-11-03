@@ -323,6 +323,15 @@ async function initDB() {
             }
         }
 
+        await pool.query(`CREATE TABLE IF NOT EXISTS processing_smoke_density (
+            id SERIAL PRIMARY KEY,
+            date TEXT,
+            mill TEXT,
+            boiler_no INTEGER,
+            time_slot TEXT,
+            opacity REAL
+        )`);
+
         await pool.query(`CREATE TABLE IF NOT EXISTS water_analysis (
             id SERIAL PRIMARY KEY,
             date TEXT, mill TEXT,
@@ -503,10 +512,9 @@ async function initDB() {
             await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_role_permissions_role_module ON role_permissions (role, module)`);
         } catch (e) {}
 
+        await seedRolePermissions(false);
         const permCount = await pool.query('SELECT count(*) AS count FROM role_permissions');
-        if (parseInt(permCount.rows[0].count) === 0) {
-            await seedRolePermissions(false);
-        } else {
+        if (parseInt(permCount.rows[0].count) > 0) {
             try {
                 await pool.query("UPDATE role_permissions SET can_delete = 1 WHERE LOWER(role) LIKE '%manager%mill%' AND module IN ('ffb_quality', 'processing', 'water', 'tonase', 'vehicle', 'dashboard', 'mill_dashboard')");
             } catch (e) {
@@ -826,6 +834,36 @@ const defaultRolePermissionsMap = {
         haccp: { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
         master: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
         users: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 }
+    },
+    'Boiler Operator': {
+        dashboard: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+        vehicle: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+        pemupukan: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+        upkeep: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+        tonase: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+        harvesting: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+        processing: { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
+        water: { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
+        ffb_quality: { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
+        mill_dashboard: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+        haccp: { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
+        master: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+        users: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 }
+    },
+    'Document Control': {
+        dashboard: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+        vehicle: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+        pemupukan: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+        upkeep: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+        tonase: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+        harvesting: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+        processing: { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
+        water: { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
+        ffb_quality: { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
+        mill_dashboard: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+        haccp: { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
+        master: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+        users: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 }
     }
 };
 
@@ -995,7 +1033,9 @@ app.delete('/api/users/:id', async (req, res) => {
 app.get('/api/permissions', async (req, res) => {
     try {
         const rows = await pool.query('SELECT * FROM role_permissions ORDER BY role ASC, id ASC');
-        if (rows.rows.length === 0) {
+        const existingRoles = new Set(rows.rows.map(r => r.role));
+        const missingRole = Object.keys(defaultRolePermissionsMap).some(r => !existingRoles.has(r));
+        if (rows.rows.length === 0 || missingRole) {
             await seedRolePermissions(false);
             const refetched = await pool.query('SELECT * FROM role_permissions ORDER BY role ASC, id ASC');
             return res.json(refetched.rows);
@@ -1985,7 +2025,7 @@ app.get('/api/processing/monthly/:mill/:month', async (req, res) => {
 // PROCESSING DELETE
 app.delete('/api/processing/liquid/:id', async (req, res) => {
     try {
-        await pool.query('DELETE FROM processing_liquid WHERE id=', [req.params.id]);
+        await pool.query('DELETE FROM processing_liquid WHERE id=$1', [req.params.id]);
         res.json({ success: true });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -1994,7 +2034,16 @@ app.delete('/api/processing/liquid/:id', async (req, res) => {
 
 app.delete('/api/processing/ffa/:id', async (req, res) => {
     try {
-        await pool.query('DELETE FROM processing_ffa WHERE id=', [req.params.id]);
+        await pool.query('DELETE FROM processing_ffa WHERE id=$1', [req.params.id]);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.delete('/api/processing/smoke-density/:id', async (req, res) => {
+    try {
+        await pool.query('DELETE FROM processing_smoke_density WHERE id=$1', [req.params.id]);
         res.json({ success: true });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -2067,6 +2116,100 @@ app.post('/api/processing/ffa', async (req, res) => {
             } else {
                 await pool.query(`INSERT INTO processing_ffa (date, mill, time_hour, ffa, moist, ffa_b, moist_b, dirt_b, ffa_a, moist_a, dirt_a) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, 
                     [date, mill, item.time_hour, item.ffa, item.moist, item.ffa_b, item.moist_b, item.dirt_b, item.ffa_a, item.moist_a, item.dirt_a]);
+            }
+        }
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// PROCESSING SMOKE DENSITY CHIMNEY BOILER
+let smokeDensityTableReady = false;
+async function ensureSmokeDensityTable() {
+    if (smokeDensityTableReady) return;
+    await pool.query(`CREATE TABLE IF NOT EXISTS processing_smoke_density (
+        id SERIAL PRIMARY KEY,
+        date TEXT,
+        mill TEXT,
+        boiler_no INTEGER,
+        time_slot TEXT,
+        opacity REAL
+    )`);
+    smokeDensityTableReady = true;
+}
+
+app.get('/api/processing/smoke-density', async (req, res) => {
+    try {
+        await ensureSmokeDensityTable();
+        const mill = req.query.mill || 'Bunga Tanjung Mill';
+        const startDate = req.query.startDate || req.query.date;
+        const endDate = req.query.endDate || startDate;
+        const boilerNo = req.query.boilerNo;
+
+        let query = 'SELECT * FROM processing_smoke_density WHERE mill = $1';
+        let params = [mill];
+        let paramIdx = 2;
+
+        if (startDate && endDate) {
+            query += ` AND date >= $${paramIdx++} AND date <= $${paramIdx++}`;
+            params.push(startDate, endDate);
+        } else if (startDate) {
+            query += ` AND date = $${paramIdx++}`;
+            params.push(startDate);
+        }
+
+        if (boilerNo && String(boilerNo).toLowerCase() !== 'all') {
+            const boilers = String(boilerNo)
+                .split(',')
+                .map(b => parseInt(b.trim(), 10))
+                .filter(b => !isNaN(b));
+            if (boilers.length === 1) {
+                query += ` AND boiler_no = $${paramIdx++}`;
+                params.push(boilers[0]);
+            } else if (boilers.length > 1) {
+                const placeholders = boilers.map(() => `$${paramIdx++}`).join(',');
+                query += ` AND boiler_no IN (${placeholders})`;
+                params.push(...boilers);
+            }
+        }
+
+        query += ' ORDER BY date ASC, time_slot ASC, boiler_no ASC';
+        const result = await pool.query(query, params);
+        res.json(result.rows);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/processing/smoke-density', async (req, res) => {
+    try {
+        await ensureSmokeDensityTable();
+        const { date, mill, boiler_no, time_slot, opacity, entries } = req.body;
+        const items = Array.isArray(entries) ? entries : [{ date, boiler_no, time_slot, opacity }];
+
+        for (let item of items) {
+            const rowDate = item.date || date;
+            const rowBoiler = parseInt(item.boiler_no !== undefined ? item.boiler_no : boiler_no, 10);
+            const rowTime = item.time_slot || time_slot;
+            const rowOpacity = item.opacity !== undefined && item.opacity !== '' && item.opacity !== null ? parseFloat(item.opacity) : null;
+
+            if (!rowDate || !mill || isNaN(rowBoiler) || !rowTime) continue;
+
+            const check = await pool.query(
+                'SELECT id FROM processing_smoke_density WHERE date=$1 AND mill=$2 AND boiler_no=$3 AND time_slot=$4',
+                [rowDate, mill, rowBoiler, rowTime]
+            );
+            if (check.rows.length > 0) {
+                await pool.query(
+                    'UPDATE processing_smoke_density SET opacity=$1 WHERE id=$2',
+                    [rowOpacity, check.rows[0].id]
+                );
+            } else {
+                await pool.query(
+                    'INSERT INTO processing_smoke_density (date, mill, boiler_no, time_slot, opacity) VALUES ($1, $2, $3, $4, $5)',
+                    [rowDate, mill, rowBoiler, rowTime, rowOpacity]
+                );
             }
         }
         res.json({ success: true });
