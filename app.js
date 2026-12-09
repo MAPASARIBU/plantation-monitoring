@@ -604,6 +604,13 @@ const applyRBAC = () => {
     if (masterNav) {
         masterNav.style.display = isMasterAuthorized(currentUser) ? 'flex' : 'none';
     }
+
+    // Sync Tonase action buttons if currently viewing Tonase
+    const tonaseActionBtns = document.querySelectorAll('#tonase-subsheet-monitor .btn-tonase-action');
+    if (tonaseActionBtns.length > 0) {
+        const canTonase = window.hasPermission('tonase_monitor', 'input') || window.hasPermission('tonase_monitor', 'edit');
+        tonaseActionBtns.forEach(b => b.style.display = canTonase ? 'inline-block' : 'none');
+    }
 };
 
 // Utilities
@@ -8005,10 +8012,14 @@ const navigate = (viewId) => {
         renderMasterTables();
     }
     if(viewId === 'tonase') {
-        if (currentUser.role === 'Krani Mill' || currentUser.role === 'Supervisor Mill' || currentUser.role === 'Manager Mill' || (currentUser.role && currentUser.role.toLowerCase() === 'admin') || currentUser.role === 'Office Assistant Mill') {
+        const canInputOrEditTonase = window.hasPermission
+            ? (window.hasPermission('tonase_monitor', 'input') || window.hasPermission('tonase_monitor', 'edit'))
+            : (currentUser.role === 'Krani Mill' || currentUser.role === 'Supervisor Mill' || currentUser.role === 'Manager Mill' || (currentUser.role && currentUser.role.toLowerCase() === 'admin') || currentUser.role === 'Office Assistant Mill');
+        if (canInputOrEditTonase) {
             document.querySelectorAll('.btn-tonase-action').forEach(b => b.style.display = 'inline-block');
-            if (!document.getElementById('t-date').value) {
-                document.getElementById('t-date').value = window.getLocalDate();
+            const tDateEl = document.getElementById('t-date');
+            if (tDateEl && !tDateEl.value) {
+                tDateEl.value = window.getLocalDate();
             }
         } else {
             document.querySelectorAll('.btn-tonase-action').forEach(b => b.style.display = 'none');
@@ -10459,7 +10470,8 @@ window.openTonaseModal = (mode) => {
         document.getElementById('t-btn-label').innerText = 'Simpan Plan (Target)';
         if (document.getElementById('t-btn-reset')) {
             const isKraniMill = currentUser && currentUser.role === 'Krani Mill';
-            document.getElementById('t-btn-reset').style.display = isKraniMill ? 'none' : 'inline-block';
+            const canResetPlan = !isKraniMill && (!window.hasPermission || window.hasPermission('tonase_monitor', 'edit') || window.hasPermission('tonase_monitor', 'delete'));
+            document.getElementById('t-btn-reset').style.display = canResetPlan ? 'inline-block' : 'none';
         }
     } else {
         document.getElementById('tonase-form-title').innerText = 'Input Realisasi Tonase';
@@ -10686,9 +10698,9 @@ window.loadTonaseInputData = async () => {
                 let disabledAttrPlan = '';
                 if (window.tonaseMode === 'plan') {
                     const isPlanLocked = window.tonaseDataCache.some(t => t.target_kg !== null && t.target_kg !== undefined && parseFloat(t.target_kg) > 0);
-                    const canEditLockedPlan = currentUser && ['Admin', 'Office Assistant Mill', 'Manager Mill', 'Askep', 'Krani Mill'].includes(currentUser.role);
+                    const canEditLockedPlan = currentUser && (window.hasPermission ? window.hasPermission('tonase_monitor', 'edit') : ['Admin', 'Office Assistant Mill', 'Manager Mill', 'Askep', 'Krani Mill'].includes(currentUser.role));
                     if (isPlanLocked && !canEditLockedPlan) {
-                        disabledAttrPlan = 'disabled title="Plan sudah dilock. Hanya Office Assistant Mill, Manager Mill, Askep, atau Krani Mill yang dapat mengubahnya."';
+                        disabledAttrPlan = 'disabled title="Plan sudah dilock. Anda tidak memiliki hak akses Edit untuk mengubah Plan."';
                     }
                 }
                 
@@ -10777,13 +10789,13 @@ window.loadTonaseInputData = async () => {
             html += `</tr></thead><tbody><tr>`;
             html += `<td style="font-weight:bold; background: #fff;">TONASE</td>`;
             
-            let canEditEfb = currentUser && ['Admin', 'Office Assistant Mill', 'Supervisor Mill', 'Manager Mill', 'Krani Mill'].includes(currentUser.role);
-            let disableAttrEfb = canEditEfb ? '' : 'disabled title="Akses ditolak. Hanya Office Assistant Mill, Supervisor Mill, Manager Mill, dan Krani Mill yang dapat mengisi ini."';
+            let canEditEfb = currentUser && (window.hasPermission ? (window.hasPermission('tonase_monitor', 'input') || window.hasPermission('tonase_monitor', 'edit')) : ['Admin', 'Office Assistant Mill', 'Supervisor Mill', 'Manager Mill', 'Krani Mill'].includes(currentUser.role));
+            let disableAttrEfb = canEditEfb ? '' : 'disabled title="Akses ditolak. Anda tidak memiliki hak akses Input/Edit Tonase."';
             
             if (hasTargets) {
-                canEditEfb = currentUser && ['Admin', 'Office Assistant Mill', 'Manager Mill', 'Askep', 'Krani Mill'].includes(currentUser.role);
+                canEditEfb = currentUser && (window.hasPermission ? window.hasPermission('tonase_monitor', 'edit') : ['Admin', 'Office Assistant Mill', 'Manager Mill', 'Askep', 'Krani Mill'].includes(currentUser.role));
                 if (!canEditEfb) {
-                    disableAttrEfb = 'disabled title="Plan EFB sudah dilock. Hanya Office Assistant Mill, Manager Mill, Askep, atau Krani Mill yang dapat mengubahnya."';
+                    disableAttrEfb = 'disabled title="Plan EFB sudah dilock. Anda tidak memiliki hak akses Edit untuk mengubahnya."';
                 }
             }
 
@@ -10905,9 +10917,9 @@ window.saveTonaseData = async () => {
     
     if (hasExisting) {
         if (window.tonaseMode === 'plan') {
-            const canEditLockedPlan = currentUser && ['Admin', 'Office Assistant Mill', 'Manager Mill', 'Askep', 'Krani Mill'].includes(currentUser.role);
+            const canEditLockedPlan = currentUser && (window.hasPermission ? window.hasPermission('tonase_monitor', 'edit') : ['Admin', 'Office Assistant Mill', 'Manager Mill', 'Askep', 'Krani Mill'].includes(currentUser.role));
             if (!canEditLockedPlan) {
-                alert("Plan sudah dilock karena sudah pernah diinput. Hanya level Office Assistant Mill, Manager Mill, Askep, atau Krani Mill yang dapat mengubah plan.");
+                alert("Plan sudah dilock karena sudah pernah diinput. Anda tidak memiliki hak akses Edit untuk mengubah plan.");
                 return;
             }
         }
@@ -12180,7 +12192,9 @@ window.loadDailyMonitorInputData = async () => {
         document.getElementById('dm-sisa-kemarin').value = sisaKemarin !== undefined && sisaKemarin !== "" ? (typeof sisaKemarin === 'number' ? sisaKemarin.toFixed(2) : sisaKemarin) : "";
         
         const isLocked = config.is_locked === 1;
-        const canLock = ['Admin', 'Manager Mill', 'Supervisor Mill', 'Manager', 'Askep', 'Krani Mill'].includes(currentUser.role);
+        const canLock = window.hasPermission
+            ? window.hasPermission('tonase_monitor', 'edit')
+            : ['Admin', 'Manager Mill', 'Supervisor Mill', 'Manager', 'Askep', 'Krani Mill'].includes(currentUser.role);
         
         document.getElementById('dm-is-processing').disabled = isLocked && !canLock;
         document.getElementById('dm-efb-ratio').disabled = isLocked && !canLock;
