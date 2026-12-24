@@ -3220,6 +3220,7 @@ Object.assign(views, {
                 <button class="btn btn-primary" onclick="loadSmokeDensityData()"><i class="fa-solid fa-rotate"></i> Tampilkan</button>
                 <button class="btn btn-info" onclick="resetSmokeDensityToday()" title="Tampilkan Data Hari Ini (Today)"><i class="fa-solid fa-calendar-day"></i> Today</button>
                 <button class="btn btn-success btn-tonase-action" id="btn-input-smoke-density" onclick="openSmokeDensityModal()"><i class="fa-solid fa-plus"></i> Input Update</button>
+                <button class="btn" id="btn-save-source-smoke-density" style="background: #15803d; color: #ffffff;" onclick="openSmokeDensityExportModal()" title="Simpan Source Data Smoke Density ke File Excel (.xlsx)"><i class="fa-solid fa-file-excel"></i> Save Source Data</button>
                 <button class="btn btn-secondary" onclick="printTable('smoke-density-wrapper', 'Laporan Monitoring Smoke Density Chimney Boiler')"><i class="fa-solid fa-print"></i> Print</button>
             </div>
         </div>
@@ -3256,6 +3257,28 @@ Object.assign(views, {
                     <!-- Generated via JS -->
                 </tfoot>
             </table>
+        </div>
+    </div>
+
+    <div class="glass-card" style="margin-top: 20px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
+            <div>
+                <h3 style="margin: 0;"><i class="fa-solid fa-chart-line" style="color: var(--primary-color); margin-right: 8px;"></i>Grafik Trend Smoke Density Chimney Boiler</h3>
+                <p style="margin: 4px 0 0 0; font-size: 0.82rem; color: #64748b;">Trend Opacity (%) per Boiler yang memiliki isian data (Skala Y: 0% – 100%)</p>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <span id="sd-chart-summary-badge" style="background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; padding: 5px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600;">
+                    Menunggu Data...
+                </span>
+            </div>
+        </div>
+
+        <div id="smoke-density-chart-empty" style="display: none; text-align: center; padding: 42px 20px; color: #64748b; font-style: italic; background: #f8fafc; border-radius: 10px; border: 1px dashed #cbd5e1;">
+            Belum ada data Opacity Smoke Density untuk ditampilkan pada grafik trend.
+        </div>
+
+        <div id="smoke-density-chart-container" style="position: relative; height: 360px; width: 100%;">
+            <canvas id="chart-smoke-density-trend"></canvas>
         </div>
     </div>
 </div>
@@ -3301,6 +3324,83 @@ Object.assign(views, {
             <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; border-top: 1px solid #e2e8f0; padding-top: 14px;">
                 <button type="button" class="btn" style="background: #e2e8f0; color: #334155;" onclick="document.getElementById('modal-input-smoke-density').style.display='none'">Batal</button>
                 <button type="button" class="btn btn-success" onclick="saveSmokeDensityData()"><i class="fa-solid fa-floppy-disk"></i> Simpan Update</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Save Source Data Smoke Density (Excel) -->
+<div class="modal-overlay" id="modal-export-smoke-density" style="display:none; z-index:9999;">
+    <div class="modal-content" style="max-width: 580px; width: 94%; padding: 24px; border-radius: 14px;">
+        <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px;">
+            <h3 style="margin:0; font-size: 1.12rem; color: #0f172a;"><i class="fa-solid fa-file-excel" style="color: #15803d; margin-right: 8px;"></i>Save Source Data Smoke Density (Excel)</h3>
+            <button type="button" class="modal-close" onclick="document.getElementById('modal-export-smoke-density').style.display='none'">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;">
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155; font-size: 0.85rem;">Dari Tanggal</label>
+                    <input type="date" id="esd-start-date" class="form-control" style="width: 100%;" onchange="refreshSmokeDensityExportPreview(true)">
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155; font-size: 0.85rem;">Sampai Tanggal</label>
+                    <input type="date" id="esd-end-date" class="form-control" style="width: 100%;" onchange="refreshSmokeDensityExportPreview(true)">
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 14px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                    <label style="font-weight: 600; color: #334155; font-size: 0.85rem; margin: 0;">Pilihan Boiler</label>
+                    <button type="button" style="background: none; border: none; color: #0d8b4e; font-size: 0.78rem; font-weight: 600; cursor: pointer; padding: 0;" onclick="toggleAllExportBoilers()">Pilih Semua Boiler</button>
+                </div>
+                <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                    <label style="display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 999px; background: #dbeafe; color: #1d4ed8; border: 1px solid #93c5fd; font-weight: 700; font-size: 0.84rem; cursor: pointer;">
+                        <input type="checkbox" id="esd-boiler-1" value="1" checked onchange="refreshSmokeDensityExportPreview(true)" style="cursor: pointer;"> Boiler 1
+                    </label>
+                    <label style="display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 999px; background: #fef3c7; color: #b45309; border: 1px solid #fcd34d; font-weight: 700; font-size: 0.84rem; cursor: pointer;">
+                        <input type="checkbox" id="esd-boiler-2" value="2" checked onchange="refreshSmokeDensityExportPreview(true)" style="cursor: pointer;"> Boiler 2
+                    </label>
+                    <label style="display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 999px; background: #ede9fe; color: #6d28d9; border: 1px solid #c4b5fd; font-weight: 700; font-size: 0.84rem; cursor: pointer;">
+                        <input type="checkbox" id="esd-boiler-3" value="3" checked onchange="refreshSmokeDensityExportPreview(true)" style="cursor: pointer;"> Boiler 3
+                    </label>
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1.35fr; gap: 12px; margin-bottom: 14px;">
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155; font-size: 0.85rem;">Parameter Pencapaian (Maks. Opacity %)</label>
+                    <div style="position: relative; display: flex; align-items: center;">
+                        <input type="number" step="any" min="0" max="100" id="esd-target-opacity" class="form-control" value="20" placeholder="Misal: 20" style="width: 100%; padding-right: 36px; font-weight: 600;" oninput="refreshSmokeDensityExportPreview(false)">
+                        <span style="position: absolute; right: 12px; font-weight: 700; color: #64748b;">%</span>
+                    </div>
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155; font-size: 0.85rem;">Filter Data Berdasarkan Parameter</label>
+                    <select id="esd-param-mode" class="form-control" style="width: 100%; font-weight: 600;" onchange="refreshSmokeDensityExportPreview(false)">
+                        <option value="all">Semua Data (Sertakan Status Pencapaian)</option>
+                        <option value="achieved">Hanya Data Tercapai (&le; Parameter)</option>
+                        <option value="exceeded">Hanya Data Melebihi Batas (&gt; Parameter)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 14px;">
+                <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155; font-size: 0.85rem;">Nama File Excel (Tentukan Sendiri)</label>
+                <div style="display: flex; align-items: center;">
+                    <input type="text" id="esd-filename" class="form-control" placeholder="Masukkan nama file Excel..." style="width: 100%; border-top-right-radius: 0; border-bottom-right-radius: 0; font-weight: 600;" oninput="this.dataset.userEdited='1'">
+                    <span style="padding: 8px 12px; background: #f1f5f9; border: 1px solid #cbd5e1; border-left: none; border-top-right-radius: 8px; border-bottom-right-radius: 8px; font-weight: 700; color: #15803d; font-size: 0.85rem;">.xlsx</span>
+                </div>
+            </div>
+
+            <div id="esd-preview-box" style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 11px 14px; font-size: 0.82rem; color: #334155; margin-bottom: 12px;">
+                <i class="fa-solid fa-spinner fa-spin" style="color: #0284c7;"></i> Memuat ringkasan source data...
+            </div>
+
+            <div id="esd-save-location-hint" style="font-size: 0.78rem; color: #475569; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 8px 12px; margin-bottom: 4px;"></div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; border-top: 1px solid #e2e8f0; padding-top: 14px;">
+                <button type="button" class="btn" style="background: #e2e8f0; color: #334155;" onclick="document.getElementById('modal-export-smoke-density').style.display='none'">Batal</button>
+                <button type="button" class="btn" id="btn-confirm-export-sd" style="background: #15803d; color: #ffffff; font-weight: 600;" onclick="executeSmokeDensityExportExcel()"><i class="fa-solid fa-file-excel"></i> Simpan ke Excel (.xlsx)</button>
             </div>
         </div>
     </div>
@@ -3920,6 +4020,7 @@ Object.assign(views, {
                     </select>
                 </div>
                 <button class="btn btn-primary" onclick="window.loadFFQDetailData()"><i class="fa-solid fa-filter"></i> Tampilkan</button>
+                <button class="btn" id="btn-save-source-ffq-detail" style="background: #15803d; color: #ffffff;" onclick="window.openFFQCropSourceExportModal()" title="Simpan Source Data Inputan FFB Crop Quality ke File Excel (.xlsx)"><i class="fa-solid fa-file-excel"></i> Save Source Data</button>
                 <button class="btn btn-secondary" onclick="printTable('ffq-detail-wrapper', 'Laporan Detail FFQ FFB Crop Quality')"><i class="fa-solid fa-print"></i> Print</button>
                 <button class="btn btn-success" onclick="window.exportFFQDetailCSV()"><i class="fa-solid fa-file-excel"></i> Export CSV</button>
             </div>
@@ -4269,6 +4370,54 @@ Object.assign(views, {
                 </div>
             </div>
             <button class="btn btn-primary" id="fqc-modal-submit-btn" onclick="submitFFBCropModal()" style="width:100%; justify-content:center; margin-top:10px;">Simpan</button>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Save Source Data Detail FFQ FFB Crop Quality (Excel) -->
+<div class="modal-overlay" id="modal-export-ffq-crop-source" style="display:none; z-index:9999;">
+    <div class="modal-content" style="max-width: 600px; width: 94%; padding: 24px; border-radius: 14px;">
+        <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px;">
+            <h3 style="margin:0; font-size: 1.12rem; color: #0f172a;"><i class="fa-solid fa-file-excel" style="color: #15803d; margin-right: 8px;"></i>Save Source Data FFB Crop Quality (Excel)</h3>
+            <button type="button" class="modal-close" onclick="document.getElementById('modal-export-ffq-crop-source').style.display='none'">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;">
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155; font-size: 0.85rem;">Dari Tanggal</label>
+                    <input type="date" id="effq-start-date" class="form-control" style="width: 100%;" onchange="window.refreshFFQCropSourceExportPreview(true)">
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155; font-size: 0.85rem;">Hingga Tanggal</label>
+                    <input type="date" id="effq-end-date" class="form-control" style="width: 100%;" onchange="window.refreshFFQCropSourceExportPreview(true)">
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 14px;">
+                <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155; font-size: 0.85rem;">Supply Chain / Estate</label>
+                <select id="effq-estate" class="form-control" style="width: 100%; font-weight: 600;" onchange="window.refreshFFQCropSourceExportPreview(false)">
+                    <option value="ALL">Semua Estate (FFB)</option>
+                </select>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 14px;">
+                <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155; font-size: 0.85rem;">Nama File Excel (Tentukan Sendiri)</label>
+                <div style="display: flex; align-items: center;">
+                    <input type="text" id="effq-filename" class="form-control" placeholder="Masukkan nama file Excel..." style="width: 100%; border-top-right-radius: 0; border-bottom-right-radius: 0; font-weight: 600;" oninput="this.dataset.userEdited='1'">
+                    <span style="padding: 8px 12px; background: #f1f5f9; border: 1px solid #cbd5e1; border-left: none; border-top-right-radius: 8px; border-bottom-right-radius: 8px; font-weight: 700; color: #15803d; font-size: 0.85rem;">.xlsx</span>
+                </div>
+            </div>
+
+            <div id="effq-preview-box" style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 11px 14px; font-size: 0.82rem; color: #334155; margin-bottom: 12px;">
+                <i class="fa-solid fa-spinner fa-spin" style="color: #0284c7;"></i> Memuat ringkasan source data FFB Crop Quality...
+            </div>
+
+            <div id="effq-save-location-hint" style="font-size: 0.78rem; color: #475569; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 8px 12px; margin-bottom: 4px;"></div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; border-top: 1px solid #e2e8f0; padding-top: 14px;">
+                <button type="button" class="btn" style="background: #e2e8f0; color: #334155;" onclick="document.getElementById('modal-export-ffq-crop-source').style.display='none'">Batal</button>
+                <button type="button" class="btn" id="btn-confirm-export-ffq-source" style="background: #15803d; color: #ffffff; font-weight: 600;" onclick="window.executeFFQCropSourceExportExcel()"><i class="fa-solid fa-file-excel"></i> Simpan ke Excel (.xlsx)</button>
+            </div>
         </div>
     </div>
 </div>
@@ -16729,6 +16878,7 @@ views.processing = `
                 <button class="btn btn-primary" onclick="loadSmokeDensityData()"><i class="fa-solid fa-rotate"></i> Tampilkan</button>
                 <button class="btn btn-info" onclick="resetSmokeDensityToday()" title="Tampilkan Data Hari Ini (Today)"><i class="fa-solid fa-calendar-day"></i> Today</button>
                 <button class="btn btn-success btn-tonase-action" id="btn-input-smoke-density" onclick="openSmokeDensityModal()"><i class="fa-solid fa-plus"></i> Input Update</button>
+                <button class="btn" id="btn-save-source-smoke-density" style="background: #15803d; color: #ffffff;" onclick="openSmokeDensityExportModal()" title="Simpan Source Data Smoke Density ke File Excel (.xlsx)"><i class="fa-solid fa-file-excel"></i> Save Source Data</button>
                 <button class="btn btn-secondary" onclick="printTable('smoke-density-wrapper', 'Laporan Monitoring Smoke Density Chimney Boiler')"><i class="fa-solid fa-print"></i> Print</button>
             </div>
         </div>
@@ -16765,6 +16915,28 @@ views.processing = `
                     <!-- Generated via JS -->
                 </tfoot>
             </table>
+        </div>
+    </div>
+
+    <div class="glass-card" style="margin-top: 20px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
+            <div>
+                <h3 style="margin: 0;"><i class="fa-solid fa-chart-line" style="color: var(--primary-color); margin-right: 8px;"></i>Grafik Trend Smoke Density Chimney Boiler</h3>
+                <p style="margin: 4px 0 0 0; font-size: 0.82rem; color: #64748b;">Trend Opacity (%) per Boiler yang memiliki isian data (Skala Y: 0% – 100%)</p>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <span id="sd-chart-summary-badge" style="background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; padding: 5px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600;">
+                    Menunggu Data...
+                </span>
+            </div>
+        </div>
+
+        <div id="smoke-density-chart-empty" style="display: none; text-align: center; padding: 42px 20px; color: #64748b; font-style: italic; background: #f8fafc; border-radius: 10px; border: 1px dashed #cbd5e1;">
+            Belum ada data Opacity Smoke Density untuk ditampilkan pada grafik trend.
+        </div>
+
+        <div id="smoke-density-chart-container" style="position: relative; height: 360px; width: 100%;">
+            <canvas id="chart-smoke-density-trend"></canvas>
         </div>
     </div>
 </div>
@@ -16810,6 +16982,83 @@ views.processing = `
             <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; border-top: 1px solid #e2e8f0; padding-top: 14px;">
                 <button type="button" class="btn" style="background: #e2e8f0; color: #334155;" onclick="document.getElementById('modal-input-smoke-density').style.display='none'">Batal</button>
                 <button type="button" class="btn btn-success" onclick="saveSmokeDensityData()"><i class="fa-solid fa-floppy-disk"></i> Simpan Update</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Save Source Data Smoke Density (Excel) -->
+<div class="modal-overlay" id="modal-export-smoke-density" style="display:none; z-index:9999;">
+    <div class="modal-content" style="max-width: 580px; width: 94%; padding: 24px; border-radius: 14px;">
+        <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px;">
+            <h3 style="margin:0; font-size: 1.12rem; color: #0f172a;"><i class="fa-solid fa-file-excel" style="color: #15803d; margin-right: 8px;"></i>Save Source Data Smoke Density (Excel)</h3>
+            <button type="button" class="modal-close" onclick="document.getElementById('modal-export-smoke-density').style.display='none'">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;">
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155; font-size: 0.85rem;">Dari Tanggal</label>
+                    <input type="date" id="esd-start-date" class="form-control" style="width: 100%;" onchange="refreshSmokeDensityExportPreview(true)">
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155; font-size: 0.85rem;">Sampai Tanggal</label>
+                    <input type="date" id="esd-end-date" class="form-control" style="width: 100%;" onchange="refreshSmokeDensityExportPreview(true)">
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 14px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                    <label style="font-weight: 600; color: #334155; font-size: 0.85rem; margin: 0;">Pilihan Boiler</label>
+                    <button type="button" style="background: none; border: none; color: #0d8b4e; font-size: 0.78rem; font-weight: 600; cursor: pointer; padding: 0;" onclick="toggleAllExportBoilers()">Pilih Semua Boiler</button>
+                </div>
+                <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                    <label style="display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 999px; background: #dbeafe; color: #1d4ed8; border: 1px solid #93c5fd; font-weight: 700; font-size: 0.84rem; cursor: pointer;">
+                        <input type="checkbox" id="esd-boiler-1" value="1" checked onchange="refreshSmokeDensityExportPreview(true)" style="cursor: pointer;"> Boiler 1
+                    </label>
+                    <label style="display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 999px; background: #fef3c7; color: #b45309; border: 1px solid #fcd34d; font-weight: 700; font-size: 0.84rem; cursor: pointer;">
+                        <input type="checkbox" id="esd-boiler-2" value="2" checked onchange="refreshSmokeDensityExportPreview(true)" style="cursor: pointer;"> Boiler 2
+                    </label>
+                    <label style="display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 999px; background: #ede9fe; color: #6d28d9; border: 1px solid #c4b5fd; font-weight: 700; font-size: 0.84rem; cursor: pointer;">
+                        <input type="checkbox" id="esd-boiler-3" value="3" checked onchange="refreshSmokeDensityExportPreview(true)" style="cursor: pointer;"> Boiler 3
+                    </label>
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1.35fr; gap: 12px; margin-bottom: 14px;">
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155; font-size: 0.85rem;">Parameter Pencapaian (Maks. Opacity %)</label>
+                    <div style="position: relative; display: flex; align-items: center;">
+                        <input type="number" step="any" min="0" max="100" id="esd-target-opacity" class="form-control" value="20" placeholder="Misal: 20" style="width: 100%; padding-right: 36px; font-weight: 600;" oninput="refreshSmokeDensityExportPreview(false)">
+                        <span style="position: absolute; right: 12px; font-weight: 700; color: #64748b;">%</span>
+                    </div>
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155; font-size: 0.85rem;">Filter Data Berdasarkan Parameter</label>
+                    <select id="esd-param-mode" class="form-control" style="width: 100%; font-weight: 600;" onchange="refreshSmokeDensityExportPreview(false)">
+                        <option value="all">Semua Data (Sertakan Status Pencapaian)</option>
+                        <option value="achieved">Hanya Data Tercapai (&le; Parameter)</option>
+                        <option value="exceeded">Hanya Data Melebihi Batas (&gt; Parameter)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 14px;">
+                <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155; font-size: 0.85rem;">Nama File Excel (Tentukan Sendiri)</label>
+                <div style="display: flex; align-items: center;">
+                    <input type="text" id="esd-filename" class="form-control" placeholder="Masukkan nama file Excel..." style="width: 100%; border-top-right-radius: 0; border-bottom-right-radius: 0; font-weight: 600;" oninput="this.dataset.userEdited='1'">
+                    <span style="padding: 8px 12px; background: #f1f5f9; border: 1px solid #cbd5e1; border-left: none; border-top-right-radius: 8px; border-bottom-right-radius: 8px; font-weight: 700; color: #15803d; font-size: 0.85rem;">.xlsx</span>
+                </div>
+            </div>
+
+            <div id="esd-preview-box" style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 11px 14px; font-size: 0.82rem; color: #334155; margin-bottom: 12px;">
+                <i class="fa-solid fa-spinner fa-spin" style="color: #0284c7;"></i> Memuat ringkasan source data...
+            </div>
+
+            <div id="esd-save-location-hint" style="font-size: 0.78rem; color: #475569; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 8px 12px; margin-bottom: 4px;"></div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; border-top: 1px solid #e2e8f0; padding-top: 14px;">
+                <button type="button" class="btn" style="background: #e2e8f0; color: #334155;" onclick="document.getElementById('modal-export-smoke-density').style.display='none'">Batal</button>
+                <button type="button" class="btn" id="btn-confirm-export-sd" style="background: #15803d; color: #ffffff; font-weight: 600;" onclick="executeSmokeDensityExportExcel()"><i class="fa-solid fa-file-excel"></i> Simpan ke Excel (.xlsx)</button>
             </div>
         </div>
     </div>
@@ -17870,6 +18119,250 @@ window.renderSmokeDensityTable = function() {
             ${showActions ? '<td></td>' : ''}
         </tr>`;
     }
+
+    if (typeof window.renderSmokeDensityChart === 'function') {
+        window.renderSmokeDensityChart();
+    }
+};
+
+window.smokeDensityChartInstance = null;
+
+window.renderSmokeDensityChart = function() {
+    const canvas = document.getElementById('chart-smoke-density-trend');
+    const container = document.getElementById('smoke-density-chart-container');
+    const emptyEl = document.getElementById('smoke-density-chart-empty');
+    const summaryBadge = document.getElementById('sd-chart-summary-badge');
+    if (!canvas) return;
+
+    if (window.smokeDensityChartInstance) {
+        window.smokeDensityChartInstance.destroy();
+        window.smokeDensityChartInstance = null;
+    }
+
+    const validRows = (window.currentSmokeDensityData || [])
+        .filter(r => r && r.opacity !== null && r.opacity !== undefined && String(r.opacity).trim() !== '' && !isNaN(parseFloat(r.opacity)))
+        .sort((a, b) => {
+            if ((a.date || '') !== (b.date || '')) return (a.date || '') < (b.date || '') ? -1 : 1;
+            if ((a.time_slot || '') !== (b.time_slot || '')) return (a.time_slot || '') < (b.time_slot || '') ? -1 : 1;
+            return (parseInt(a.boiler_no, 10) || 0) - (parseInt(b.boiler_no, 10) || 0);
+        });
+
+    if (validRows.length === 0) {
+        if (container) container.style.display = 'none';
+        if (emptyEl) emptyEl.style.display = 'block';
+        if (summaryBadge) {
+            summaryBadge.textContent = 'Tidak ada grafik aktif';
+            summaryBadge.style.background = '#f1f5f9';
+            summaryBadge.style.color = '#64748b';
+            summaryBadge.style.borderColor = '#cbd5e1';
+        }
+        return;
+    }
+
+    if (container) container.style.display = 'block';
+    if (emptyEl) emptyEl.style.display = 'none';
+
+    const distinctDates = new Set();
+    const timeKeyMap = new Map();
+    const boilerDataMap = new Map();
+
+    validRows.forEach(r => {
+        const dateStr = r.date || '';
+        const timeStr = r.time_slot || '-';
+        const bNo = parseInt(r.boiler_no, 10) || 1;
+        const val = parseFloat(r.opacity);
+        const key = `${dateStr}|${timeStr}`;
+
+        if (dateStr) distinctDates.add(dateStr);
+        if (!timeKeyMap.has(key)) {
+            timeKeyMap.set(key, { date: dateStr, time_slot: timeStr });
+        }
+        if (!boilerDataMap.has(bNo)) {
+            boilerDataMap.set(bNo, new Map());
+        }
+        boilerDataMap.get(bNo).set(key, val);
+    });
+
+    const multiDay = distinctDates.size > 1;
+    const sortedKeys = Array.from(timeKeyMap.keys()).sort((a, b) => (a < b ? -1 : (a > b ? 1 : 0)));
+    const labels = sortedKeys.map(k => {
+        const item = timeKeyMap.get(k);
+        if (multiDay && item.date) {
+            const parts = String(item.date).split('-');
+            const shortDate = parts.length === 3 ? `${parts[2]}/${parts[1]}` : item.date;
+            return `${shortDate} ${item.time_slot}`;
+        }
+        return item.time_slot;
+    });
+
+    // Only plot Boilers that have actual data entries
+    const activeBoilers = Array.from(boilerDataMap.keys()).sort((a, b) => a - b);
+
+    const boilerLinePalette = {
+        1: { line: '#2563eb', fill: 'rgba(37, 99, 235, 0.10)', point: '#2563eb' }, // Blue
+        2: { line: '#d97706', fill: 'rgba(217, 119, 6, 0.10)', point: '#d97706' }, // Amber / Orange
+        3: { line: '#7c3aed', fill: 'rgba(124, 58, 237, 0.10)', point: '#7c3aed' } // Purple / Violet
+    };
+    const fallbackPalette = [
+        { line: '#059669', fill: 'rgba(5, 150, 105, 0.10)', point: '#059669' },
+        { line: '#dc2626', fill: 'rgba(220, 38, 38, 0.10)', point: '#dc2626' },
+        { line: '#0891b2', fill: 'rgba(8, 145, 178, 0.10)', point: '#0891b2' }
+    ];
+
+    const showDataLabels = sortedKeys.length <= 24;
+
+    const datasets = activeBoilers.map((bNo, idx) => {
+        const palette = boilerLinePalette[bNo] || fallbackPalette[idx % fallbackPalette.length];
+        const bMap = boilerDataMap.get(bNo);
+        const seriesData = sortedKeys.map(k => (bMap.has(k) ? bMap.get(k) : null));
+
+        return {
+            label: `Boiler ${bNo}`,
+            data: seriesData,
+            borderColor: palette.line,
+            backgroundColor: palette.fill,
+            pointBackgroundColor: palette.point,
+            pointBorderColor: '#ffffff',
+            pointBorderWidth: 2,
+            borderWidth: 2.8,
+            tension: 0.25,
+            pointRadius: 5,
+            pointHoverRadius: 7,
+            fill: false,
+            spanGaps: true,
+            datalabels: {
+                display: function(ctx) {
+                    const v = ctx.dataset.data[ctx.dataIndex];
+                    return showDataLabels && v !== null && v !== undefined;
+                },
+                align: 'top',
+                anchor: 'end',
+                offset: 4,
+                clamp: true,
+                color: palette.line,
+                backgroundColor: 'rgba(255, 255, 255, 0.88)',
+                borderRadius: 4,
+                padding: { top: 2, bottom: 2, left: 4, right: 4 },
+                font: { weight: '700', size: 10.5 },
+                formatter: function(value) {
+                    if (value === null || value === undefined) return '';
+                    return parseFloat(value).toFixed(2).replace(/\.00$/, '') + '%';
+                }
+            }
+        };
+    });
+
+    if (summaryBadge) {
+        const boilerNames = activeBoilers.map(b => `Boiler ${b}`).join(', ');
+        summaryBadge.textContent = `${activeBoilers.length} Grafik Aktif • ${boilerNames}`;
+        summaryBadge.style.background = '#ecfdf5';
+        summaryBadge.style.color = '#047857';
+        summaryBadge.style.borderColor = '#a7f3d0';
+    }
+
+    const chartPlugins = [];
+    if (window.ChartDataLabels && (!Chart.registry || !Chart.registry.plugins || !Chart.registry.plugins.get('datalabels'))) {
+        chartPlugins.push(window.ChartDataLabels);
+    }
+
+    const ctx = canvas.getContext('2d');
+    window.smokeDensityChartInstance = new Chart(ctx, {
+        type: 'line',
+        plugins: chartPlugins,
+        data: {
+            labels: labels,
+            datasets: datasets
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: {
+                mode: 'index',
+                intersect: false
+            },
+            layout: {
+                padding: {
+                    top: 20,
+                    right: 14,
+                    left: 6,
+                    bottom: 4
+                }
+            },
+            plugins: {
+                legend: {
+                    display: true,
+                    position: 'top',
+                    labels: {
+                        usePointStyle: true,
+                        pointStyle: 'circle',
+                        boxWidth: 10,
+                        boxHeight: 10,
+                        padding: 18,
+                        font: { size: 12, weight: '600', family: 'Inter, sans-serif' },
+                        color: '#1e293b'
+                    }
+                },
+                tooltip: {
+                    backgroundColor: 'rgba(15, 23, 42, 0.92)',
+                    titleFont: { size: 12, weight: '700' },
+                    bodyFont: { size: 12 },
+                    padding: 10,
+                    cornerRadius: 8,
+                    callbacks: {
+                        title: function(items) {
+                            if (!items || !items.length) return '';
+                            const idx = items[0].dataIndex;
+                            const item = timeKeyMap.get(sortedKeys[idx]);
+                            if (!item) return items[0].label;
+                            return `${window.formatSmokeDateIndo(item.date)} • Jam ${item.time_slot}`;
+                        },
+                        label: function(context) {
+                            const dsLabel = context.dataset.label || '';
+                            const val = context.parsed.y;
+                            if (val === null || val === undefined) return `${dsLabel}: -`;
+                            return `${dsLabel}: ${parseFloat(val).toFixed(2).replace(/\.00$/, '')} %`;
+                        }
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    title: {
+                        display: true,
+                        text: multiDay ? 'Tanggal & Waktu (Tiap 30 Menit)' : 'Waktu Monitoring (Tiap 30 Menit)',
+                        font: { size: 12, weight: '600' },
+                        color: '#475569'
+                    },
+                    grid: { color: '#f1f5f9' },
+                    ticks: {
+                        font: { size: 11 },
+                        color: '#475569',
+                        maxRotation: 45,
+                        autoSkip: true
+                    }
+                },
+                y: {
+                    min: 0,
+                    max: 100,
+                    title: {
+                        display: true,
+                        text: 'Opacity (%)',
+                        font: { size: 12, weight: '600' },
+                        color: '#475569'
+                    },
+                    grid: { color: '#f1f5f9' },
+                    ticks: {
+                        stepSize: 10,
+                        font: { size: 11 },
+                        color: '#475569',
+                        callback: function(value) {
+                            return value + '%';
+                        }
+                    }
+                }
+            }
+        }
+    });
 };
 
 window.getNearestHalfHourSlot = function() {
@@ -18059,6 +18552,469 @@ window.deleteSmokeDensityRow = async function(id) {
     } catch (err) {
         alert('Terjadi kesalahan: ' + err.message);
     }
+};
+
+window.smokeDensityExportCache = {
+    rows: [],
+    startDate: '',
+    endDate: '',
+    boilers: [],
+    mill: ''
+};
+
+window.getActiveSmokeExportModal = function() {
+    const modals = document.querySelectorAll('#modal-export-smoke-density');
+    return Array.from(modals).find(m => m.style.display !== 'none') || modals[modals.length - 1] || document;
+};
+
+window.getSuggestedSmokeExportFileName = function(mill, startDate, endDate, boilers) {
+    const cleanMill = String(mill || 'Mill').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+    const datePart = (startDate === endDate) ? startDate : `${startDate}_sd_${endDate}`;
+    const boilerPart = (boilers && boilers.length === 3) ? 'Semua_Boiler' : `Boiler_${(boilers || []).join('_')}`;
+    return `Source_Data_Smoke_Density_${cleanMill}_${boilerPart}_${datePart}`;
+};
+
+window.toggleAllExportBoilers = function() {
+    const activeModal = window.getActiveSmokeExportModal();
+    const b1 = activeModal.querySelector('#esd-boiler-1');
+    const b2 = activeModal.querySelector('#esd-boiler-2');
+    const b3 = activeModal.querySelector('#esd-boiler-3');
+    if (b1) b1.checked = true;
+    if (b2) b2.checked = true;
+    if (b3) b3.checked = true;
+    window.refreshSmokeDensityExportPreview(true);
+};
+
+window.openSmokeDensityExportModal = function() {
+    const allModals = document.querySelectorAll('#modal-export-smoke-density');
+    if (allModals.length > 1) {
+        for (let i = 0; i < allModals.length - 1; i++) {
+            allModals[i].remove();
+        }
+    }
+    const modal = document.getElementById('modal-export-smoke-density');
+    if (!modal) return;
+    if (typeof document !== 'undefined' && document.body && modal.parentNode !== document.body) {
+        document.body.appendChild(modal);
+    }
+    modal.style.display = 'flex';
+
+    window.initSmokeDensityFiltersIfNeeded();
+    const mainStart = document.getElementById('sd-start-date')?.value || window.getLocalDate();
+    const mainEnd = document.getElementById('sd-end-date')?.value || mainStart;
+    const mainBoiler = document.getElementById('sd-filter-boiler')?.value || 'all';
+
+    const startEl = modal.querySelector('#esd-start-date');
+    const endEl = modal.querySelector('#esd-end-date');
+    const b1 = modal.querySelector('#esd-boiler-1');
+    const b2 = modal.querySelector('#esd-boiler-2');
+    const b3 = modal.querySelector('#esd-boiler-3');
+    const fileEl = modal.querySelector('#esd-filename');
+    const hintEl = modal.querySelector('#esd-save-location-hint');
+
+    if (startEl) startEl.value = mainStart;
+    if (endEl) endEl.value = mainEnd;
+
+    const selectedList = mainBoiler === 'all' ? ['1', '2', '3'] : String(mainBoiler).split(',').map(s => s.trim());
+    if (b1) b1.checked = selectedList.includes('1');
+    if (b2) b2.checked = selectedList.includes('2');
+    if (b3) b3.checked = selectedList.includes('3');
+
+    if (fileEl) {
+        fileEl.dataset.userEdited = '';
+    }
+
+    if (hintEl) {
+        if (typeof window.showSaveFilePicker === 'function') {
+            hintEl.innerHTML = '<i class="fa-solid fa-folder-open" style="color: #047857; margin-right: 6px;"></i><strong>Pilih Drive &amp; Folder Lokal:</strong> Saat menekan <em>Simpan ke Excel</em>, jendela <strong>Save As</strong> Windows akan langsung muncul agar Anda bisa memilih drive/folder tujuan serta mengubah nama file.';
+        } else {
+            hintEl.innerHTML = '<i class="fa-solid fa-circle-info" style="color: #047857; margin-right: 6px;"></i><strong>Lokasi Simpan Lokal:</strong> File Excel (<code>.xlsx</code>) akan disimpan dengan nama yang Anda tentukan di atas. Untuk memilih drive/folder tiap kali simpan di Firefox, aktifkan <em>Settings &rarr; Always ask you where to save files</em> (atau gunakan Chrome/Edge untuk dialog pilih drive otomatis).';
+        }
+    }
+
+    window.refreshSmokeDensityExportPreview(true);
+};
+
+window.getFilteredExportSmokeRows = function(rawRows, targetVal, paramMode) {
+    const sorted = [...(rawRows || [])].sort((a, b) => {
+        if ((a.date || '') !== (b.date || '')) return (a.date || '') < (b.date || '') ? -1 : 1;
+        if ((a.time_slot || '') !== (b.time_slot || '')) return (a.time_slot || '') < (b.time_slot || '') ? -1 : 1;
+        return (parseInt(a.boiler_no, 10) || 0) - (parseInt(b.boiler_no, 10) || 0);
+    });
+
+    if (isNaN(targetVal) || paramMode === 'all') {
+        return sorted;
+    }
+    return sorted.filter(r => {
+        const val = parseFloat(r.opacity);
+        if (isNaN(val)) return false;
+        if (paramMode === 'achieved') return val <= targetVal;
+        if (paramMode === 'exceeded') return val > targetVal;
+        return true;
+    });
+};
+
+window.refreshSmokeDensityExportPreview = async function(refetchFromApi) {
+    const activeModal = window.getActiveSmokeExportModal();
+    const startEl = activeModal.querySelector('#esd-start-date');
+    const endEl = activeModal.querySelector('#esd-end-date');
+    const b1 = activeModal.querySelector('#esd-boiler-1');
+    const b2 = activeModal.querySelector('#esd-boiler-2');
+    const b3 = activeModal.querySelector('#esd-boiler-3');
+    const targetEl = activeModal.querySelector('#esd-target-opacity');
+    const modeEl = activeModal.querySelector('#esd-param-mode');
+    const fileEl = activeModal.querySelector('#esd-filename');
+    const previewEl = activeModal.querySelector('#esd-preview-box');
+
+    let startDate = startEl ? startEl.value : window.getLocalDate();
+    let endDate = endEl ? endEl.value : startDate;
+    if (startDate && endDate && endDate < startDate) {
+        endDate = startDate;
+        if (endEl) endEl.value = endDate;
+    }
+
+    const selectedBoilers = [];
+    if (b1 && b1.checked) selectedBoilers.push('1');
+    if (b2 && b2.checked) selectedBoilers.push('2');
+    if (b3 && b3.checked) selectedBoilers.push('3');
+
+    let mill = window.currentUser ? window.currentUser.estate : null;
+    if (!mill || !mill.endsWith('Mill')) mill = 'Bunga Tanjung Mill';
+
+    if (fileEl && !fileEl.dataset.userEdited) {
+        fileEl.value = window.getSuggestedSmokeExportFileName(mill, startDate, endDate, selectedBoilers);
+    }
+
+    if (selectedBoilers.length === 0) {
+        window.smokeDensityExportCache = { rows: [], startDate, endDate, boilers: [], mill };
+        if (previewEl) {
+            previewEl.innerHTML = '<span style="color: #dc2626; font-weight: 600;"><i class="fa-solid fa-triangle-exclamation"></i> Pilih minimal 1 Boiler untuk disimpan.</span>';
+        }
+        return;
+    }
+
+    const needFetch = refetchFromApi
+        || window.smokeDensityExportCache.startDate !== startDate
+        || window.smokeDensityExportCache.endDate !== endDate
+        || window.smokeDensityExportCache.mill !== mill
+        || window.smokeDensityExportCache.boilers.join(',') !== selectedBoilers.join(',');
+
+    if (needFetch) {
+        if (previewEl) {
+            previewEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin" style="color: #0284c7;"></i> Mengambil source data dari server...';
+        }
+        try {
+            const boilerParam = selectedBoilers.length === 3 ? 'all' : selectedBoilers.join(',');
+            const q = `?mill=${encodeURIComponent(mill)}&startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}&boilerNo=${encodeURIComponent(boilerParam)}`;
+            const res = await fetch(`/api/processing/smoke-density${q}`);
+            const rows = res.ok ? await res.json() : [];
+            window.smokeDensityExportCache = {
+                rows: Array.isArray(rows) ? rows : [],
+                startDate,
+                endDate,
+                boilers: [...selectedBoilers],
+                mill
+            };
+        } catch (err) {
+            console.error('Error fetching smoke density export preview:', err);
+            window.smokeDensityExportCache = { rows: [], startDate, endDate, boilers: [...selectedBoilers], mill };
+            if (previewEl) {
+                previewEl.innerHTML = '<span style="color: #dc2626; font-weight: 600;">Gagal mengambil data dari server.</span>';
+            }
+            return;
+        }
+    }
+
+    const targetRaw = targetEl ? String(targetEl.value).trim().replace(',', '.') : '';
+    const targetVal = targetRaw === '' ? NaN : parseFloat(targetRaw);
+    const paramMode = modeEl ? modeEl.value : 'all';
+
+    const filteredRows = window.getFilteredExportSmokeRows(window.smokeDensityExportCache.rows, targetVal, paramMode);
+    const validVals = filteredRows.map(r => parseFloat(r.opacity)).filter(v => !isNaN(v));
+    const avgVal = validVals.length > 0 ? (validVals.reduce((a, b) => a + b, 0) / validVals.length).toFixed(2) : '-';
+    const minVal = validVals.length > 0 ? Math.min(...validVals).toFixed(2).replace(/\.00$/, '') : '-';
+    const maxVal = validVals.length > 0 ? Math.max(...validVals).toFixed(2).replace(/\.00$/, '') : '-';
+
+    let achieveHtml = '';
+    if (!isNaN(targetVal) && validVals.length > 0) {
+        const achievedCount = validVals.filter(v => v <= targetVal).length;
+        const pct = ((achievedCount / validVals.length) * 100).toFixed(1);
+        achieveHtml = `<div style="margin-top: 4px;">Pencapaian (&le; <strong>${targetVal}%</strong>): <strong style="color: #047857;">${achievedCount} / ${validVals.length} data (${pct}%)</strong></div>`;
+    }
+
+    if (previewEl) {
+        if (filteredRows.length === 0) {
+            previewEl.innerHTML = `<span style="color: #b45309; font-weight: 600;"><i class="fa-solid fa-circle-exclamation"></i> Tidak ada data Smoke Density yang cocok dengan filter tanggal, Boiler, dan parameter yang dipilih.</span>`;
+        } else {
+            const activeBoilersInRows = Array.from(new Set(filteredRows.map(r => parseInt(r.boiler_no, 10) || 1))).sort((a, b) => a - b);
+            previewEl.innerHTML = `
+                <div style="font-weight: 700; color: #0f172a; margin-bottom: 4px;"><i class="fa-solid fa-database" style="color: #15803d; margin-right: 5px;"></i>Ringkasan Data yang Akan Disimpan:</div>
+                <div>Total Baris Data: <strong>${filteredRows.length} data</strong> (${activeBoilersInRows.map(b => `Boiler ${b}`).join(', ')})</div>
+                <div>Rata-rata Opacity: <strong>${avgVal}%</strong> &nbsp;|&nbsp; Min: <strong>${minVal}%</strong> &nbsp;|&nbsp; Max: <strong>${maxVal}%</strong></div>
+                ${achieveHtml}
+            `;
+        }
+    }
+};
+
+window.buildSmokeDensityWorkbookBuffer = function(meta, filteredRows) {
+    const { mill, startDate, endDate, selectedBoilers, targetVal, paramMode } = meta;
+    const hasTarget = !isNaN(targetVal);
+    const paramModeLabel = paramMode === 'achieved'
+        ? `Hanya Data Tercapai (<= ${targetVal}%)`
+        : (paramMode === 'exceeded' ? `Hanya Data Melebihi Batas (> ${targetVal}%)` : 'Semua Data (Sertakan Status Pencapaian)');
+
+    const now = new Date();
+    const exportTimeStr = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} WIB`;
+    const periodeLabel = (startDate === endDate)
+        ? window.formatSmokeDateIndo(startDate)
+        : `${window.formatSmokeDateIndo(startDate)} s/d ${window.formatSmokeDateIndo(endDate)}`;
+    const boilerLabel = selectedBoilers.length === 3
+        ? 'Semua Boiler (Boiler 1, 2 & 3)'
+        : selectedBoilers.map(b => `Boiler ${b}`).join(', ');
+
+    const validVals = filteredRows.map(r => parseFloat(r.opacity)).filter(v => !isNaN(v));
+    const avgOpacity = validVals.length > 0 ? Number((validVals.reduce((a, b) => a + b, 0) / validVals.length).toFixed(2)) : '';
+    const minOpacity = validVals.length > 0 ? Number(Math.min(...validVals).toFixed(2)) : '';
+    const maxOpacity = validVals.length > 0 ? Number(Math.max(...validVals).toFixed(2)) : '';
+    const achievedTotal = hasTarget ? validVals.filter(v => v <= targetVal).length : '';
+    const exceededTotal = hasTarget ? validVals.filter(v => v > targetVal).length : '';
+    const achievePct = (hasTarget && validVals.length > 0) ? Number(((achievedTotal / validVals.length) * 100).toFixed(2)) : '';
+
+    // Sheet 1: Source Data
+    const aoaMain = [
+        ['LAPORAN SOURCE DATA SMOKE DENSITY CHIMNEY BOILER'],
+        ['Unit / Mill', mill],
+        ['Periode Tanggal', periodeLabel],
+        ['Boiler Dipilih', boilerLabel],
+        ['Parameter Pencapaian (Maks. Opacity %)', hasTarget ? targetVal : 'Tidak Ditentukan'],
+        ['Filter Parameter', paramModeLabel],
+        ['Waktu Export', exportTimeStr],
+        [],
+        ['NO', 'TANGGAL', 'BOILER NO', 'TIME (TIAP 30 MENIT)', 'OPACITY (%)', 'PARAMETER TARGET MAKS (%)', 'STATUS PENCAPAIAN']
+    ];
+
+    filteredRows.forEach((r, idx) => {
+        const bNo = parseInt(r.boiler_no, 10) || 1;
+        const val = parseFloat(r.opacity);
+        const isNum = !isNaN(val);
+        let status = '-';
+        if (hasTarget && isNum) {
+            status = val <= targetVal ? 'Tercapai (Sesuai Parameter)' : 'Melebihi Batas Parameter';
+        }
+        aoaMain.push([
+            idx + 1,
+            window.formatSmokeDateIndo(r.date),
+            `Boiler ${bNo}`,
+            r.time_slot || '-',
+            isNum ? Number(val.toFixed(2)) : '',
+            hasTarget ? targetVal : '-',
+            status
+        ]);
+    });
+
+    aoaMain.push([]);
+    aoaMain.push(['', '', '', 'RATA-RATA OPACITY (%)', avgOpacity, hasTarget ? targetVal : '-', (hasTarget && avgOpacity !== '') ? (avgOpacity <= targetVal ? 'Tercapai' : 'Melebihi Batas') : '-']);
+    aoaMain.push(['', '', '', 'OPACITY MINIMUM (%)', minOpacity, '', '']);
+    aoaMain.push(['', '', '', 'OPACITY MAKSIMUM (%)', maxOpacity, '', '']);
+    aoaMain.push(['', '', '', 'TOTAL DATA', validVals.length, '', '']);
+    if (hasTarget) {
+        aoaMain.push(['', '', '', `DATA TERCAPAI (<= ${targetVal}%)`, achievedTotal, '', `Pencapaian: ${achievePct !== '' ? achievePct + '%' : '-'}`]);
+        aoaMain.push(['', '', '', `DATA MELEBIHI BATAS (> ${targetVal}%)`, exceededTotal, '', '']);
+    }
+
+    // Sheet 2: Ringkasan per Boiler
+    const aoaSummary = [
+        ['RINGKASAN PENCAPAIAN SMOKE DENSITY PER BOILER'],
+        ['Unit / Mill', mill],
+        ['Periode Tanggal', periodeLabel],
+        ['Parameter Pencapaian (Maks. Opacity %)', hasTarget ? targetVal : 'Tidak Ditentukan'],
+        [],
+        ['Boiler No', 'Jumlah Data', 'Rata-rata Opacity (%)', 'Min Opacity (%)', 'Max Opacity (%)', 'Target Maks (%)', 'Tercapai', 'Melebihi Batas', 'Pencapaian (%)']
+    ];
+
+    selectedBoilers.forEach(bStr => {
+        const bNo = parseInt(bStr, 10);
+        const bVals = filteredRows
+            .filter(r => (parseInt(r.boiler_no, 10) || 1) === bNo)
+            .map(r => parseFloat(r.opacity))
+            .filter(v => !isNaN(v));
+
+        if (bVals.length === 0) {
+            aoaSummary.push([`Boiler ${bNo}`, 0, '-', '-', '-', hasTarget ? targetVal : '-', 0, 0, '-']);
+        } else {
+            const bAvg = Number((bVals.reduce((a, b) => a + b, 0) / bVals.length).toFixed(2));
+            const bMin = Number(Math.min(...bVals).toFixed(2));
+            const bMax = Number(Math.max(...bVals).toFixed(2));
+            const bAch = hasTarget ? bVals.filter(v => v <= targetVal).length : '-';
+            const bExc = hasTarget ? bVals.filter(v => v > targetVal).length : '-';
+            const bPct = hasTarget ? Number(((bAch / bVals.length) * 100).toFixed(2)) : '-';
+            aoaSummary.push([`Boiler ${bNo}`, bVals.length, bAvg, bMin, bMax, hasTarget ? targetVal : '-', bAch, bExc, bPct]);
+        }
+    });
+
+    if (typeof window.XLSX !== 'undefined' && window.XLSX.utils) {
+        const wb = window.XLSX.utils.book_new();
+        const wsMain = window.XLSX.utils.aoa_to_sheet(aoaMain);
+        wsMain['!cols'] = [
+            { wch: 6 },
+            { wch: 15 },
+            { wch: 13 },
+            { wch: 24 },
+            { wch: 15 },
+            { wch: 26 },
+            { wch: 28 }
+        ];
+        window.XLSX.utils.book_append_sheet(wb, wsMain, 'Source Data');
+
+        const wsSummary = window.XLSX.utils.aoa_to_sheet(aoaSummary);
+        wsSummary['!cols'] = [
+            { wch: 13 },
+            { wch: 13 },
+            { wch: 21 },
+            { wch: 16 },
+            { wch: 16 },
+            { wch: 16 },
+            { wch: 12 },
+            { wch: 16 },
+            { wch: 16 }
+        ];
+        window.XLSX.utils.book_append_sheet(wb, wsSummary, 'Ringkasan Boiler');
+
+        const wbout = window.XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+        return {
+            blob: new Blob([wbout], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+            ext: '.xlsx',
+            mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        };
+    }
+
+    // Fallback Excel-compatible XML (if SheetJS CDN is unavailable offline)
+    const escXml = (v) => String(v === null || v === undefined ? '' : v)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const buildXmlSheet = (name, rows) => {
+        const rowsXml = rows.map(row => '<Row>' + row.map(cell => {
+            const isNum = typeof cell === 'number' && !isNaN(cell);
+            return `<Cell><Data ss:Type="${isNum ? 'Number' : 'String'}">${escXml(cell)}</Data></Cell>`;
+        }).join('') + '</Row>').join('');
+        return `<Worksheet ss:Name="${escXml(name)}"><Table>${rowsXml}</Table></Worksheet>`;
+    };
+    const xml = `<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?>`
+        + `<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">`
+        + buildXmlSheet('Source Data', aoaMain)
+        + buildXmlSheet('Ringkasan Boiler', aoaSummary)
+        + `</Workbook>`;
+    return {
+        blob: new Blob([xml], { type: 'application/vnd.ms-excel' }),
+        ext: '.xls',
+        mime: 'application/vnd.ms-excel'
+    };
+};
+
+window.executeSmokeDensityExportExcel = async function() {
+    const activeModal = window.getActiveSmokeExportModal();
+    const startEl = activeModal.querySelector('#esd-start-date');
+    const endEl = activeModal.querySelector('#esd-end-date');
+    const b1 = activeModal.querySelector('#esd-boiler-1');
+    const b2 = activeModal.querySelector('#esd-boiler-2');
+    const b3 = activeModal.querySelector('#esd-boiler-3');
+    const targetEl = activeModal.querySelector('#esd-target-opacity');
+    const modeEl = activeModal.querySelector('#esd-param-mode');
+    const fileEl = activeModal.querySelector('#esd-filename');
+
+    const startDate = startEl ? startEl.value : window.getLocalDate();
+    const endDate = endEl ? endEl.value : startDate;
+    const selectedBoilers = [];
+    if (b1 && b1.checked) selectedBoilers.push('1');
+    if (b2 && b2.checked) selectedBoilers.push('2');
+    if (b3 && b3.checked) selectedBoilers.push('3');
+
+    if (selectedBoilers.length === 0) {
+        alert('Mohon pilih minimal 1 Boiler terlebih dahulu.');
+        return;
+    }
+
+    let mill = window.currentUser ? window.currentUser.estate : null;
+    if (!mill || !mill.endsWith('Mill')) mill = 'Bunga Tanjung Mill';
+
+    // Refresh cache if parameters changed and not yet cached
+    if (window.smokeDensityExportCache.startDate !== startDate
+        || window.smokeDensityExportCache.endDate !== endDate
+        || window.smokeDensityExportCache.mill !== mill
+        || window.smokeDensityExportCache.boilers.join(',') !== selectedBoilers.join(',')) {
+        await window.refreshSmokeDensityExportPreview(true);
+    }
+
+    const targetRaw = targetEl ? String(targetEl.value).trim().replace(',', '.') : '';
+    const targetVal = targetRaw === '' ? NaN : parseFloat(targetRaw);
+    const paramMode = modeEl ? modeEl.value : 'all';
+
+    if (targetRaw !== '' && (isNaN(targetVal) || targetVal < 0 || targetVal > 100)) {
+        alert('Nilai Parameter Pencapaian Opacity (%) harus di antara 0 sampai 100.');
+        return;
+    }
+
+    const filteredRows = window.getFilteredExportSmokeRows(window.smokeDensityExportCache.rows, targetVal, paramMode);
+    if (filteredRows.length === 0) {
+        alert('Tidak ada source data Smoke Density untuk disimpan pada pilihan tanggal, Boiler, dan parameter tersebut.');
+        return;
+    }
+
+    const rawName = (fileEl ? fileEl.value : '').trim()
+        || window.getSuggestedSmokeExportFileName(mill, startDate, endDate, selectedBoilers);
+    const safeBaseName = rawName
+        .replace(/\.(xlsx|xls|csv)$/i, '')
+        .replace(/[\\/:*?"<>|]+/g, '_')
+        .trim() || 'Source_Data_Smoke_Density';
+
+    const { blob, ext, mime } = window.buildSmokeDensityWorkbookBuffer({
+        mill,
+        startDate,
+        endDate,
+        selectedBoilers,
+        targetVal,
+        paramMode
+    }, filteredRows);
+
+    const finalFileName = safeBaseName + ext;
+
+    // 1. Use File System Access API (Chrome / Edge) to let user choose Drive, Folder & Filename directly
+    if (typeof window.showSaveFilePicker === 'function') {
+        try {
+            const handle = await window.showSaveFilePicker({
+                suggestedName: finalFileName,
+                types: [{
+                    description: ext === '.xlsx' ? 'Microsoft Excel Workbook (*.xlsx)' : 'Microsoft Excel File (*.xls)',
+                    accept: { [mime]: [ext] }
+                }]
+            });
+            const writable = await handle.createWritable();
+            await writable.write(blob);
+            await writable.close();
+            document.querySelectorAll('#modal-export-smoke-density').forEach(m => { m.style.display = 'none'; });
+            alert(`Source data berhasil disimpan ke file Excel:\n${handle.name || finalFileName}`);
+            return;
+        } catch (err) {
+            if (err && err.name === 'AbortError') {
+                return; // User cancelled Save As dialog
+            }
+            console.warn('showSaveFilePicker fallback to download:', err);
+        }
+    }
+
+    // 2. Fallback for Firefox / other browsers: download Excel file with user-defined filename
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = finalFileName;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    }, 250);
+
+    document.querySelectorAll('#modal-export-smoke-density').forEach(m => { m.style.display = 'none'; });
 };
 
 // 2. WATER VIEW
@@ -18763,6 +19719,7 @@ views.ffb_quality = `
                     </select>
                 </div>
                 <button class="btn btn-primary" onclick="window.loadFFQDetailData()"><i class="fa-solid fa-filter"></i> Tampilkan</button>
+                <button class="btn" id="btn-save-source-ffq-detail" style="background: #15803d; color: #ffffff;" onclick="window.openFFQCropSourceExportModal()" title="Simpan Source Data Inputan FFB Crop Quality ke File Excel (.xlsx)"><i class="fa-solid fa-file-excel"></i> Save Source Data</button>
                 <button class="btn btn-secondary" onclick="printTable('ffq-detail-wrapper', 'Laporan Detail FFQ FFB Crop Quality')"><i class="fa-solid fa-print"></i> Print</button>
                 <button class="btn btn-success" onclick="window.exportFFQDetailCSV()"><i class="fa-solid fa-file-excel"></i> Export CSV</button>
             </div>
@@ -19112,6 +20069,54 @@ views.ffb_quality = `
                 </div>
             </div>
             <button class="btn btn-primary" id="fqc-modal-submit-btn" onclick="submitFFBCropModal()" style="width:100%; justify-content:center; margin-top:10px;">Simpan</button>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Save Source Data Detail FFQ FFB Crop Quality (Excel) -->
+<div class="modal-overlay" id="modal-export-ffq-crop-source" style="display:none; z-index:9999;">
+    <div class="modal-content" style="max-width: 600px; width: 94%; padding: 24px; border-radius: 14px;">
+        <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px;">
+            <h3 style="margin:0; font-size: 1.12rem; color: #0f172a;"><i class="fa-solid fa-file-excel" style="color: #15803d; margin-right: 8px;"></i>Save Source Data FFB Crop Quality (Excel)</h3>
+            <button type="button" class="modal-close" onclick="document.getElementById('modal-export-ffq-crop-source').style.display='none'">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;">
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155; font-size: 0.85rem;">Dari Tanggal</label>
+                    <input type="date" id="effq-start-date" class="form-control" style="width: 100%;" onchange="window.refreshFFQCropSourceExportPreview(true)">
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155; font-size: 0.85rem;">Hingga Tanggal</label>
+                    <input type="date" id="effq-end-date" class="form-control" style="width: 100%;" onchange="window.refreshFFQCropSourceExportPreview(true)">
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 14px;">
+                <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155; font-size: 0.85rem;">Supply Chain / Estate</label>
+                <select id="effq-estate" class="form-control" style="width: 100%; font-weight: 600;" onchange="window.refreshFFQCropSourceExportPreview(false)">
+                    <option value="ALL">Semua Estate (FFB)</option>
+                </select>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 14px;">
+                <label style="display:block; font-weight: 600; margin-bottom: 6px; color: #334155; font-size: 0.85rem;">Nama File Excel (Tentukan Sendiri)</label>
+                <div style="display: flex; align-items: center;">
+                    <input type="text" id="effq-filename" class="form-control" placeholder="Masukkan nama file Excel..." style="width: 100%; border-top-right-radius: 0; border-bottom-right-radius: 0; font-weight: 600;" oninput="this.dataset.userEdited='1'">
+                    <span style="padding: 8px 12px; background: #f1f5f9; border: 1px solid #cbd5e1; border-left: none; border-top-right-radius: 8px; border-bottom-right-radius: 8px; font-weight: 700; color: #15803d; font-size: 0.85rem;">.xlsx</span>
+                </div>
+            </div>
+
+            <div id="effq-preview-box" style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 11px 14px; font-size: 0.82rem; color: #334155; margin-bottom: 12px;">
+                <i class="fa-solid fa-spinner fa-spin" style="color: #0284c7;"></i> Memuat ringkasan source data FFB Crop Quality...
+            </div>
+
+            <div id="effq-save-location-hint" style="font-size: 0.78rem; color: #475569; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 8px 12px; margin-bottom: 4px;"></div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; border-top: 1px solid #e2e8f0; padding-top: 14px;">
+                <button type="button" class="btn" style="background: #e2e8f0; color: #334155;" onclick="document.getElementById('modal-export-ffq-crop-source').style.display='none'">Batal</button>
+                <button type="button" class="btn" id="btn-confirm-export-ffq-source" style="background: #15803d; color: #ffffff; font-weight: 600;" onclick="window.executeFFQCropSourceExportExcel()"><i class="fa-solid fa-file-excel"></i> Simpan ke Excel (.xlsx)</button>
+            </div>
         </div>
     </div>
 </div>
@@ -22872,6 +23877,15 @@ window.printTable = function(wrapperId, title) {
     } else if (wrapperId === 'ffb-quality-wrapper') {
         const d = document.getElementById('fq-date')?.value;
         if (d) periodStr = d;
+    } else if (wrapperId === 'smoke-density-wrapper') {
+        const s = document.getElementById('sd-start-date')?.value;
+        const e = document.getElementById('sd-end-date')?.value;
+        const b = document.getElementById('sd-filter-boiler')?.value || 'all';
+        const fmt = (d) => (window.formatSmokeDateIndo ? window.formatSmokeDateIndo(d) : d);
+        if (s && e) {
+            periodStr = (s === e) ? fmt(s) : `${fmt(s)} s/d ${fmt(e)}`;
+            periodStr += (b && b !== 'all') ? ` • Boiler No. ${b.replace(/,/g, ' & ')}` : ' • Semua Boiler';
+        }
     }
 
     if (monthVal && monthVal.includes('-')) {
@@ -22962,7 +23976,25 @@ window.printTable = function(wrapperId, title) {
     }
 
     // 6. Generate Clean HTML Document
-    const tableHtml = cloneWrapper.innerHTML;
+    let smokeChartPrintHtml = '';
+    if (wrapperId === 'smoke-density-wrapper' && window.smokeDensityChartInstance) {
+        const sdCanvas = document.getElementById('chart-smoke-density-trend');
+        if (sdCanvas) {
+            try {
+                const imgData = sdCanvas.toDataURL('image/png');
+                smokeChartPrintHtml = `
+                <div style="margin-top: 12px; page-break-inside: avoid; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 12px; background: #ffffff;">
+                    <div style="font-weight: 700; font-size: 8.5pt; color: #0f172a; margin-bottom: 6px;">
+                        <i class="fa-solid fa-chart-line" style="color: #0d8b4e; margin-right: 4px;"></i>Grafik Trend Smoke Density Chimney Boiler (Skala Y: 0% – 100%)
+                    </div>
+                    <img src="${imgData}" alt="Grafik Trend Smoke Density Chimney Boiler" style="width: 100%; max-height: 240px; object-fit: contain; display: block;" />
+                </div>`;
+            } catch (e) {
+                console.warn('Could not capture smoke density chart for print:', e);
+            }
+        }
+    }
+    const tableHtml = cloneWrapper.innerHTML + smokeChartPrintHtml;
     const w = window.open('', '_blank');
     if (!w) {
         alert('Pop-up terblokir oleh browser. Silakan izinkan pop-up untuk mencetak logsheet.');
@@ -23873,6 +24905,568 @@ window.exportFFQDetailCSV = function() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+};
+
+window.ffqCropSourceExportCache = {
+    rows: [],
+    startDate: '',
+    endDate: '',
+    mill: ''
+};
+
+window.getActiveFFQCropExportModal = function() {
+    const modals = document.querySelectorAll('#modal-export-ffq-crop-source');
+    return Array.from(modals).find(m => m.style.display !== 'none') || modals[modals.length - 1] || document;
+};
+
+window.getSuggestedFFQCropExportFileName = function(mill, startDate, endDate, selectedEstate) {
+    const cleanMill = String(mill || 'Mill').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+    const estPart = (!selectedEstate || selectedEstate === 'ALL')
+        ? 'Semua_Estate'
+        : String(selectedEstate).replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+    const datePart = (startDate === endDate) ? startDate : `${startDate}_sd_${endDate}`;
+    return `Source_Data_FFB_Crop_Quality_${cleanMill}_${estPart}_${datePart}`;
+};
+
+window.openFFQCropSourceExportModal = function() {
+    const allModals = document.querySelectorAll('#modal-export-ffq-crop-source');
+    if (allModals.length > 1) {
+        for (let i = 0; i < allModals.length - 1; i++) {
+            allModals[i].remove();
+        }
+    }
+    const modal = document.getElementById('modal-export-ffq-crop-source');
+    if (!modal) return;
+    if (typeof document !== 'undefined' && document.body && modal.parentNode !== document.body) {
+        document.body.appendChild(modal);
+    }
+    modal.style.display = 'flex';
+
+    if (typeof window.initFFQDetailFilters === 'function') {
+        window.initFFQDetailFilters();
+    }
+
+    const mainStart = document.getElementById('fq-detail-start-date')?.value || window.getLocalDate();
+    const mainEnd = document.getElementById('fq-detail-end-date')?.value || mainStart;
+    const mainEstateEl = document.getElementById('fq-detail-estate-filter');
+    const mainEstateVal = mainEstateEl ? mainEstateEl.value : 'ALL';
+
+    const startEl = modal.querySelector('#effq-start-date');
+    const endEl = modal.querySelector('#effq-end-date');
+    const estateEl = modal.querySelector('#effq-estate');
+    const fileEl = modal.querySelector('#effq-filename');
+    const hintEl = modal.querySelector('#effq-save-location-hint');
+
+    if (startEl) startEl.value = mainStart;
+    if (endEl) endEl.value = mainEnd;
+
+    if (estateEl && mainEstateEl) {
+        estateEl.innerHTML = mainEstateEl.innerHTML;
+        estateEl.value = mainEstateVal || 'ALL';
+    }
+
+    if (fileEl) {
+        fileEl.dataset.userEdited = '';
+    }
+
+    if (hintEl) {
+        if (typeof window.showSaveFilePicker === 'function') {
+            hintEl.innerHTML = '<i class="fa-solid fa-folder-open" style="color: #047857; margin-right: 6px;"></i><strong>Pilih Drive &amp; Folder Lokal:</strong> Saat menekan <em>Simpan ke Excel</em>, jendela <strong>Save As</strong> Windows akan langsung muncul agar Anda bisa memilih drive/folder tujuan serta mengubah nama file.';
+        } else {
+            hintEl.innerHTML = '<i class="fa-solid fa-circle-info" style="color: #047857; margin-right: 6px;"></i><strong>Lokasi Simpan Lokal:</strong> File Excel (<code>.xlsx</code>) akan disimpan dengan nama yang Anda tentukan di atas. Untuk memilih drive/folder tiap kali simpan di Firefox, aktifkan <em>Settings &rarr; Always ask you where to save files</em> (atau gunakan Chrome/Edge untuk dialog pilih drive otomatis).';
+        }
+    }
+
+    window.refreshFFQCropSourceExportPreview(true);
+};
+
+window.getFilteredFFQCropSourceRows = function(rawRows, selectedEstate) {
+    return [...(rawRows || [])]
+        .filter(r => {
+            if (!r) return false;
+            if (selectedEstate && selectedEstate !== 'ALL') {
+                return String(r.estate || '').trim().toLowerCase() === String(selectedEstate).trim().toLowerCase();
+            }
+            return true;
+        })
+        .sort((a, b) => {
+            if ((a.date || '') !== (b.date || '')) return (a.date || '') < (b.date || '') ? -1 : 1;
+            const estCmp = String(a.estate || '').localeCompare(String(b.estate || ''));
+            if (estCmp !== 0) return estCmp;
+            const divCmp = String(a.divisi || '').localeCompare(String(b.divisi || ''));
+            if (divCmp !== 0) return divCmp;
+            return (parseInt(a.id, 10) || 0) - (parseInt(b.id, 10) || 0);
+        });
+};
+
+window.refreshFFQCropSourceExportPreview = async function(refetchFromApi) {
+    const activeModal = window.getActiveFFQCropExportModal();
+    const startEl = activeModal.querySelector('#effq-start-date');
+    const endEl = activeModal.querySelector('#effq-end-date');
+    const estateEl = activeModal.querySelector('#effq-estate');
+    const fileEl = activeModal.querySelector('#effq-filename');
+    const previewEl = activeModal.querySelector('#effq-preview-box');
+
+    let startDate = startEl ? startEl.value : window.getLocalDate();
+    let endDate = endEl ? endEl.value : startDate;
+    if (startDate && endDate && endDate < startDate) {
+        endDate = startDate;
+        if (endEl) endEl.value = endDate;
+    }
+    const selectedEstate = estateEl ? estateEl.value : 'ALL';
+
+    let mill = window.currentUser ? window.currentUser.estate : null;
+    if (!mill || !mill.endsWith('Mill')) mill = 'Bunga Tanjung Mill';
+
+    if (fileEl && !fileEl.dataset.userEdited) {
+        fileEl.value = window.getSuggestedFFQCropExportFileName(mill, startDate, endDate, selectedEstate);
+    }
+
+    const needFetch = refetchFromApi
+        || window.ffqCropSourceExportCache.startDate !== startDate
+        || window.ffqCropSourceExportCache.endDate !== endDate
+        || window.ffqCropSourceExportCache.mill !== mill;
+
+    if (needFetch) {
+        if (previewEl) {
+            previewEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin" style="color: #0284c7;"></i> Mengambil source data inputan FFB Crop Quality dari server...';
+        }
+        try {
+            const res = await fetch(`/api/ffb_crop_quality/range/${encodeURIComponent(mill)}/${encodeURIComponent(startDate)}/${encodeURIComponent(endDate)}`);
+            const rows = res.ok ? await res.json() : [];
+            window.ffqCropSourceExportCache = {
+                rows: Array.isArray(rows) ? rows : [],
+                startDate,
+                endDate,
+                mill
+            };
+        } catch (err) {
+            console.error('Error fetching FFB Crop source data:', err);
+            window.ffqCropSourceExportCache = { rows: [], startDate, endDate, mill };
+            if (previewEl) {
+                previewEl.innerHTML = '<span style="color: #dc2626; font-weight: 600;">Gagal mengambil source data dari server.</span>';
+            }
+            return;
+        }
+    }
+
+    const filteredRows = window.getFilteredFFQCropSourceRows(window.ffqCropSourceExportCache.rows, selectedEstate);
+
+    if (previewEl) {
+        if (filteredRows.length === 0) {
+            previewEl.innerHTML = '<span style="color: #b45309; font-weight: 600;"><i class="fa-solid fa-circle-exclamation"></i> Tidak ada source data inputan FFB Crop Quality pada rentang tanggal &amp; Estate tersebut.</span>';
+        } else {
+            let sumTot = 0, sumUn = 0, sumUnd = 0, sumOv = 0, sumEmp = 0, sumNorm = 0, sumLong = 0, sumRat = 0;
+            const estSet = new Set();
+            filteredRows.forEach(r => {
+                if (r.estate) estSet.add(r.estate);
+                sumTot += parseInt(r.total_janjang, 10) || 0;
+                sumUn += parseInt(r.unripe, 10) || 0;
+                sumUnd += parseInt(r.underripe, 10) || 0;
+                sumOv += parseInt(r.over_ripe, 10) || 0;
+                sumEmp += parseInt(r.empty_bunch, 10) || 0;
+                sumNorm += parseInt(r.normal_ripe, 10) || 0;
+                sumLong += parseInt(r.long_stalk, 10) || 0;
+                sumRat += parseInt(r.rat_damage, 10) || 0;
+            });
+            const pct = (v) => sumTot > 0 ? ((v / sumTot) * 100).toFixed(2) : '0.00';
+            previewEl.innerHTML = `
+                <div style="font-weight: 700; color: #0f172a; margin-bottom: 4px;"><i class="fa-solid fa-database" style="color: #15803d; margin-right: 5px;"></i>Ringkasan Source Data Inputan:</div>
+                <div>Total Baris Sampel / Truk: <strong>${filteredRows.length.toLocaleString('id-ID')} baris</strong> (${estSet.size} Supply Chain) &nbsp;|&nbsp; Total Janjang: <strong>${sumTot.toLocaleString('id-ID')} Jjg</strong></div>
+                <div style="margin-top: 4px; font-size: 0.78rem; color: #475569;">
+                    Unripe: <strong>${pct(sumUn)}%</strong> &bull;
+                    Underripe: <strong>${pct(sumUnd)}%</strong> &bull;
+                    Over Ripe: <strong>${pct(sumOv)}%</strong> &bull;
+                    Empty Bunch: <strong>${pct(sumEmp)}%</strong> &bull;
+                    Normal Ripe: <strong style="color:#047857;">${pct(sumNorm)}%</strong> &bull;
+                    Longstalk: <strong>${pct(sumLong)}%</strong> &bull;
+                    Rat Damage: <strong>${pct(sumRat)}%</strong>
+                </div>
+            `;
+        }
+    }
+};
+
+window.buildFFQCropSourceWorkbookBuffer = function(meta, filteredRows) {
+    const { mill, startDate, endDate, selectedEstate } = meta;
+    const now = new Date();
+    const exportTimeStr = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} WIB`;
+    const fmtDate = (d) => {
+        if (!d) return '-';
+        const p = String(d).split('-');
+        return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : d;
+    };
+    const periodeLabel = (startDate === endDate) ? fmtDate(startDate) : `${fmtDate(startDate)} s/d ${fmtDate(endDate)}`;
+    const estateLabel = (!selectedEstate || selectedEstate === 'ALL') ? 'Semua Estate (Supply Chain FFB)' : selectedEstate;
+    const calcPct = (val, tot) => (tot > 0 ? Number(((val / tot) * 100).toFixed(2)) : 0);
+
+    // Sheet 1: Source Data Inputan FFB Crop Quality
+    const aoaMain = [
+        ['LAPORAN SOURCE DATA INPUTAN FFB CROP QUALITY'],
+        ['Unit / Mill', '', mill],
+        ['Periode Tanggal', '', periodeLabel],
+        ['Supply Chain / Estate', '', estateLabel],
+        ['Waktu Export', '', exportTimeStr],
+        [],
+        [
+            'NO',
+            'TANGGAL',
+            'SUPPLY CHAIN',
+            'DIVISI',
+            'BLOK',
+            'TRUK',
+            'TOTAL JANJANG',
+            'JJG UNRIPE',
+            'JJG UNDERRIPE',
+            'JJG RIPE',
+            'JJG OVER RIPE',
+            'JJG EMPTY BUNCH',
+            'JJG LONGSTALK',
+            'JJG RAT DAMAGE',
+            'UNRIPE (%)',
+            'UNDERRIPE (%)',
+            'RIPE (%)',
+            'OVER RIPE (%)',
+            'EMPTY BUNCH (%)',
+            'LONGSTALK (%)',
+            'RAT DAMAGE (%)'
+        ]
+    ];
+
+    let sumTot = 0, sumUn = 0, sumUnd = 0, sumOv = 0, sumEmp = 0, sumNorm = 0, sumLong = 0, sumRat = 0;
+    const estateAgg = {};
+
+    filteredRows.forEach((r, idx) => {
+        const tot = parseInt(r.total_janjang, 10) || 0;
+        const un = parseInt(r.unripe, 10) || 0;
+        const und = parseInt(r.underripe, 10) || 0;
+        const ov = parseInt(r.over_ripe, 10) || 0;
+        const emp = parseInt(r.empty_bunch, 10) || 0;
+        const norm = parseInt(r.normal_ripe, 10) || 0;
+        const lng = parseInt(r.long_stalk, 10) || 0;
+        const rat = parseInt(r.rat_damage, 10) || 0;
+
+        sumTot += tot;
+        sumUn += un;
+        sumUnd += und;
+        sumOv += ov;
+        sumEmp += emp;
+        sumNorm += norm;
+        sumLong += lng;
+        sumRat += rat;
+
+        const estKey = r.estate || '-';
+        if (!estateAgg[estKey]) {
+            estateAgg[estKey] = { count: 0, tot: 0, un: 0, und: 0, ov: 0, emp: 0, norm: 0, lng: 0, rat: 0 };
+        }
+        estateAgg[estKey].count += 1;
+        estateAgg[estKey].tot += tot;
+        estateAgg[estKey].un += un;
+        estateAgg[estKey].und += und;
+        estateAgg[estKey].ov += ov;
+        estateAgg[estKey].emp += emp;
+        estateAgg[estKey].norm += norm;
+        estateAgg[estKey].lng += lng;
+        estateAgg[estKey].rat += rat;
+
+        aoaMain.push([
+            idx + 1,
+            fmtDate(r.date),
+            estKey,
+            r.divisi || '-',
+            r.blok || '-',
+            r.no_truck || '-',
+            tot,
+            un,
+            und,
+            norm,
+            ov,
+            emp,
+            lng,
+            rat,
+            calcPct(un, tot),
+            calcPct(und, tot),
+            calcPct(norm, tot),
+            calcPct(ov, tot),
+            calcPct(emp, tot),
+            calcPct(lng, tot),
+            calcPct(rat, tot)
+        ]);
+    });
+
+    aoaMain.push([]);
+    aoaMain.push([
+        '',
+        '',
+        'TOTAL / RATA-RATA',
+        '',
+        '',
+        `${filteredRows.length} Truk`,
+        sumTot,
+        sumUn,
+        sumUnd,
+        sumNorm,
+        sumOv,
+        sumEmp,
+        sumLong,
+        sumRat,
+        calcPct(sumUn, sumTot),
+        calcPct(sumUnd, sumTot),
+        calcPct(sumNorm, sumTot),
+        calcPct(sumOv, sumTot),
+        calcPct(sumEmp, sumTot),
+        calcPct(sumLong, sumTot),
+        calcPct(sumRat, sumTot)
+    ]);
+
+    // Sheet 2: Ringkasan per Supply Chain
+    const aoaSummary = [
+        ['RINGKASAN SOURCE DATA FFB CROP QUALITY PER SUPPLY CHAIN'],
+        ['Unit / Mill', '', mill],
+        ['Periode Tanggal', '', periodeLabel],
+        ['Waktu Export', '', exportTimeStr],
+        [],
+        [
+            'NO',
+            'SUPPLY CHAIN',
+            'JUMLAH TRUK',
+            'TOTAL JANJANG',
+            'JJG UNRIPE',
+            'JJG UNDERRIPE',
+            'JJG RIPE',
+            'JJG OVER RIPE',
+            'JJG EMPTY BUNCH',
+            'JJG LONGSTALK',
+            'JJG RAT DAMAGE',
+            'UNRIPE (%)',
+            'UNDERRIPE (%)',
+            'RIPE (%)',
+            'OVER RIPE (%)',
+            'EMPTY BUNCH (%)',
+            'LONGSTALK (%)',
+            'RAT DAMAGE (%)'
+        ]
+    ];
+
+    Object.keys(estateAgg).sort().forEach((estName, idx) => {
+        const a = estateAgg[estName];
+        aoaSummary.push([
+            idx + 1,
+            estName,
+            a.count,
+            a.tot,
+            a.un,
+            a.und,
+            a.norm,
+            a.ov,
+            a.emp,
+            a.lng,
+            a.rat,
+            calcPct(a.un, a.tot),
+            calcPct(a.und, a.tot),
+            calcPct(a.norm, a.tot),
+            calcPct(a.ov, a.tot),
+            calcPct(a.emp, a.tot),
+            calcPct(a.lng, a.tot),
+            calcPct(a.rat, a.tot)
+        ]);
+    });
+
+    aoaSummary.push([]);
+    aoaSummary.push([
+        '',
+        'TOTAL / RATA-RATA',
+        filteredRows.length,
+        sumTot,
+        sumUn,
+        sumUnd,
+        sumNorm,
+        sumOv,
+        sumEmp,
+        sumLong,
+        sumRat,
+        calcPct(sumUn, sumTot),
+        calcPct(sumUnd, sumTot),
+        calcPct(sumNorm, sumTot),
+        calcPct(sumOv, sumTot),
+        calcPct(sumEmp, sumTot),
+        calcPct(sumLong, sumTot),
+        calcPct(sumRat, sumTot)
+    ]);
+
+    if (typeof window.XLSX !== 'undefined' && window.XLSX.utils) {
+        const wb = window.XLSX.utils.book_new();
+        const wsMain = window.XLSX.utils.aoa_to_sheet(aoaMain);
+        wsMain['!merges'] = [
+            { s: { r: 0, c: 0 }, e: { r: 0, c: 6 } },
+            { s: { r: 1, c: 0 }, e: { r: 1, c: 1 } },
+            { s: { r: 2, c: 0 }, e: { r: 2, c: 1 } },
+            { s: { r: 3, c: 0 }, e: { r: 3, c: 1 } },
+            { s: { r: 4, c: 0 }, e: { r: 4, c: 1 } }
+        ];
+        wsMain['!cols'] = [
+            { wch: 6 },
+            { wch: 15 },
+            { wch: 24 },
+            { wch: 10 },
+            { wch: 10 },
+            { wch: 14 },
+            { wch: 15 },
+            { wch: 12 },
+            { wch: 14 },
+            { wch: 12 },
+            { wch: 14 },
+            { wch: 16 },
+            { wch: 15 },
+            { wch: 15 },
+            { wch: 12 },
+            { wch: 14 },
+            { wch: 12 },
+            { wch: 14 },
+            { wch: 16 },
+            { wch: 14 },
+            { wch: 15 }
+        ];
+        window.XLSX.utils.book_append_sheet(wb, wsMain, 'Source Data FFB Crop');
+
+        const wsSummary = window.XLSX.utils.aoa_to_sheet(aoaSummary);
+        wsSummary['!merges'] = [
+            { s: { r: 0, c: 0 }, e: { r: 0, c: 6 } },
+            { s: { r: 1, c: 0 }, e: { r: 1, c: 1 } },
+            { s: { r: 2, c: 0 }, e: { r: 2, c: 1 } },
+            { s: { r: 3, c: 0 }, e: { r: 3, c: 1 } }
+        ];
+        wsSummary['!cols'] = [
+            { wch: 6 },
+            { wch: 24 },
+            { wch: 14 },
+            { wch: 15 },
+            { wch: 12 },
+            { wch: 14 },
+            { wch: 12 },
+            { wch: 14 },
+            { wch: 16 },
+            { wch: 15 },
+            { wch: 15 },
+            { wch: 12 },
+            { wch: 14 },
+            { wch: 12 },
+            { wch: 14 },
+            { wch: 16 },
+            { wch: 14 },
+            { wch: 15 }
+        ];
+        window.XLSX.utils.book_append_sheet(wb, wsSummary, 'Ringkasan Supply Chain');
+
+        const wbout = window.XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+        return {
+            blob: new Blob([wbout], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+            ext: '.xlsx',
+            mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        };
+    }
+
+    // Fallback Excel XML if SheetJS CDN unavailable offline
+    const escXml = (v) => String(v === null || v === undefined ? '' : v)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const buildXmlSheet = (name, rows) => {
+        const rowsXml = rows.map(row => '<Row>' + row.map(cell => {
+            const isNum = typeof cell === 'number' && !isNaN(cell);
+            return `<Cell><Data ss:Type="${isNum ? 'Number' : 'String'}">${escXml(cell)}</Data></Cell>`;
+        }).join('') + '</Row>').join('');
+        return `<Worksheet ss:Name="${escXml(name)}"><Table>${rowsXml}</Table></Worksheet>`;
+    };
+    const xml = `<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?>`
+        + `<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">`
+        + buildXmlSheet('Source Data FFB Crop', aoaMain)
+        + buildXmlSheet('Ringkasan Supply Chain', aoaSummary)
+        + `</Workbook>`;
+    return {
+        blob: new Blob([xml], { type: 'application/vnd.ms-excel' }),
+        ext: '.xls',
+        mime: 'application/vnd.ms-excel'
+    };
+};
+
+window.executeFFQCropSourceExportExcel = async function() {
+    const activeModal = window.getActiveFFQCropExportModal();
+    const startEl = activeModal.querySelector('#effq-start-date');
+    const endEl = activeModal.querySelector('#effq-end-date');
+    const estateEl = activeModal.querySelector('#effq-estate');
+    const fileEl = activeModal.querySelector('#effq-filename');
+
+    const startDate = startEl ? startEl.value : window.getLocalDate();
+    const endDate = endEl ? endEl.value : startDate;
+    const selectedEstate = estateEl ? estateEl.value : 'ALL';
+
+    let mill = window.currentUser ? window.currentUser.estate : null;
+    if (!mill || !mill.endsWith('Mill')) mill = 'Bunga Tanjung Mill';
+
+    if (window.ffqCropSourceExportCache.startDate !== startDate
+        || window.ffqCropSourceExportCache.endDate !== endDate
+        || window.ffqCropSourceExportCache.mill !== mill) {
+        await window.refreshFFQCropSourceExportPreview(true);
+    }
+
+    const filteredRows = window.getFilteredFFQCropSourceRows(window.ffqCropSourceExportCache.rows, selectedEstate);
+    if (filteredRows.length === 0) {
+        alert('Tidak ada source data inputan FFB Crop Quality pada rentang tanggal & Estate tersebut.');
+        return;
+    }
+
+    const rawName = (fileEl ? fileEl.value : '').trim()
+        || window.getSuggestedFFQCropExportFileName(mill, startDate, endDate, selectedEstate);
+    const safeBaseName = rawName
+        .replace(/\.(xlsx|xls|csv)$/i, '')
+        .replace(/[\\/:*?"<>|]+/g, '_')
+        .trim() || 'Source_Data_FFB_Crop_Quality';
+
+    const { blob, ext, mime } = window.buildFFQCropSourceWorkbookBuffer({
+        mill,
+        startDate,
+        endDate,
+        selectedEstate
+    }, filteredRows);
+
+    const finalFileName = safeBaseName + ext;
+
+    // 1. Native Save As dialog (Chrome / Edge) to pick Drive, Folder & Filename
+    if (typeof window.showSaveFilePicker === 'function') {
+        try {
+            const handle = await window.showSaveFilePicker({
+                suggestedName: finalFileName,
+                types: [{
+                    description: ext === '.xlsx' ? 'Microsoft Excel Workbook (*.xlsx)' : 'Microsoft Excel File (*.xls)',
+                    accept: { [mime]: [ext] }
+                }]
+            });
+            const writable = await handle.createWritable();
+            await writable.write(blob);
+            await writable.close();
+            document.querySelectorAll('#modal-export-ffq-crop-source').forEach(m => { m.style.display = 'none'; });
+            alert(`Source data FFB Crop Quality berhasil disimpan ke file Excel:\n${handle.name || finalFileName}`);
+            return;
+        } catch (err) {
+            if (err && err.name === 'AbortError') {
+                return;
+            }
+            console.warn('showSaveFilePicker fallback to download:', err);
+        }
+    }
+
+    // 2. Fallback for Firefox / other browsers
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = finalFileName;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    }, 250);
+
+    document.querySelectorAll('#modal-export-ffq-crop-source').forEach(m => { m.style.display = 'none'; });
 };
 
 
