@@ -3905,10 +3905,13 @@ Object.assign(views, {
             <table class="data-table" id="ffb-crop-table" style="font-size: 0.8rem; width: 100%; text-align: center;">
                 <thead>
                     <tr>
+                        <th rowspan="2">Time Check</th>
+                        <th rowspan="2">No. SP</th>
                         <th rowspan="2">Estate</th>
                         <th rowspan="2">Divisi</th>
                         <th rowspan="2">Blok</th>
                         <th rowspan="2">No. Truck</th>
+                        <th rowspan="2">Net FFB (kg)</th>
                         <th rowspan="2">Total Janjang</th>
                         <th colspan="2">Unripe</th>
                         <th colspan="2">Underripe</th>
@@ -3934,7 +3937,8 @@ Object.assign(views, {
                 </tbody>
                 <tfoot>
                     <tr style="background-color: #f1f5f9; font-weight: bold;">
-                        <td colspan="4" style="text-align: right;">TOTAL / AVERAGE:</td>
+                        <td colspan="6" style="text-align: right;">TOTAL / AVERAGE:</td>
+                        <td id="fqc-tot-net-ffb">0</td>
                         <td id="fqc-tot-jjg">0</td>
                         <td id="fqc-tot-unripe">0</td><td id="fqc-avg-unripe">0.0</td>
                         <td id="fqc-tot-under">0</td><td id="fqc-avg-under">0.0</td>
@@ -4315,6 +4319,16 @@ Object.assign(views, {
                 <label>Tanggal</label>
                 <input type="hidden" id="fqc-modal-edit-id"><input type="date" id="fqc-modal-date" class="form-control">
             </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div class="form-group">
+                    <label>Time Check <span style="font-weight:400; font-size:0.76rem; color:#64748b;">(Pilih / Ketik)</span></label>
+                    <input type="time" id="fqc-modal-time-check" class="form-control">
+                </div>
+                <div class="form-group">
+                    <label>Nomor SP</label>
+                    <input type="text" id="fqc-modal-sp-no" class="form-control" placeholder="Contoh: 4354">
+                </div>
+            </div>
             <div class="form-group">
                 <label>Pilihan Supply Chain</label>
                 <select id="fqc-modal-estate" class="form-control" required onchange="window.onFFBCropModalEstateChange(this.value)"></select>
@@ -4334,6 +4348,10 @@ Object.assign(views, {
             <div class="form-group">
                 <label>Nomor Truk</label>
                 <input type="text" id="fqc-modal-truck" class="form-control" required>
+            </div>
+            <div class="form-group">
+                <label>Net FFB (kg)</label>
+                <input type="number" step="any" min="0" id="fqc-modal-net-ffb" class="form-control" placeholder="Contoh: 4370">
             </div>
             <div class="form-group">
                 <label>Total Janjang</label>
@@ -19604,10 +19622,13 @@ views.ffb_quality = `
             <table class="data-table" id="ffb-crop-table" style="font-size: 0.8rem; width: 100%; text-align: center;">
                 <thead>
                     <tr>
+                        <th rowspan="2">Time Check</th>
+                        <th rowspan="2">No. SP</th>
                         <th rowspan="2">Estate</th>
                         <th rowspan="2">Divisi</th>
                         <th rowspan="2">Blok</th>
                         <th rowspan="2">No. Truck</th>
+                        <th rowspan="2">Net FFB (kg)</th>
                         <th rowspan="2">Total Janjang</th>
                         <th colspan="2">Unripe</th>
                         <th colspan="2">Underripe</th>
@@ -19633,7 +19654,8 @@ views.ffb_quality = `
                 </tbody>
                 <tfoot>
                     <tr style="background-color: #f1f5f9; font-weight: bold;">
-                        <td colspan="4" style="text-align: right;">TOTAL / AVERAGE:</td>
+                        <td colspan="6" style="text-align: right;">TOTAL / AVERAGE:</td>
+                        <td id="fqc-tot-net-ffb">0</td>
                         <td id="fqc-tot-jjg">0</td>
                         <td id="fqc-tot-unripe">0</td><td id="fqc-avg-unripe">0.0</td>
                         <td id="fqc-tot-under">0</td><td id="fqc-avg-under">0.0</td>
@@ -20014,6 +20036,16 @@ views.ffb_quality = `
                 <label>Tanggal</label>
                 <input type="hidden" id="fqc-modal-edit-id"><input type="date" id="fqc-modal-date" class="form-control">
             </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div class="form-group">
+                    <label>Time Check <span style="font-weight:400; font-size:0.76rem; color:#64748b;">(Pilih / Ketik)</span></label>
+                    <input type="time" id="fqc-modal-time-check" class="form-control">
+                </div>
+                <div class="form-group">
+                    <label>Nomor SP</label>
+                    <input type="text" id="fqc-modal-sp-no" class="form-control" placeholder="Contoh: 4354">
+                </div>
+            </div>
             <div class="form-group">
                 <label>Pilihan Supply Chain</label>
                 <select id="fqc-modal-estate" class="form-control" required onchange="window.onFFBCropModalEstateChange(this.value)"></select>
@@ -20033,6 +20065,10 @@ views.ffb_quality = `
             <div class="form-group">
                 <label>Nomor Truk</label>
                 <input type="text" id="fqc-modal-truck" class="form-control" required>
+            </div>
+            <div class="form-group">
+                <label>Net FFB (kg)</label>
+                <input type="number" step="any" min="0" id="fqc-modal-net-ffb" class="form-control" placeholder="Contoh: 4370">
             </div>
             <div class="form-group">
                 <label>Total Janjang</label>
@@ -25056,10 +25092,11 @@ window.refreshFFQCropSourceExportPreview = async function(refetchFromApi) {
         if (filteredRows.length === 0) {
             previewEl.innerHTML = '<span style="color: #b45309; font-weight: 600;"><i class="fa-solid fa-circle-exclamation"></i> Tidak ada source data inputan FFB Crop Quality pada rentang tanggal &amp; Estate tersebut.</span>';
         } else {
-            let sumTot = 0, sumUn = 0, sumUnd = 0, sumOv = 0, sumEmp = 0, sumNorm = 0, sumLong = 0, sumRat = 0;
+            let sumNet = 0, sumTot = 0, sumUn = 0, sumUnd = 0, sumOv = 0, sumEmp = 0, sumNorm = 0, sumLong = 0, sumRat = 0;
             const estSet = new Set();
             filteredRows.forEach(r => {
                 if (r.estate) estSet.add(r.estate);
+                sumNet += parseFloat(r.net_ffb_kg) || 0;
                 sumTot += parseInt(r.total_janjang, 10) || 0;
                 sumUn += parseInt(r.unripe, 10) || 0;
                 sumUnd += parseInt(r.underripe, 10) || 0;
@@ -25072,7 +25109,7 @@ window.refreshFFQCropSourceExportPreview = async function(refetchFromApi) {
             const pct = (v) => sumTot > 0 ? ((v / sumTot) * 100).toFixed(2) : '0.00';
             previewEl.innerHTML = `
                 <div style="font-weight: 700; color: #0f172a; margin-bottom: 4px;"><i class="fa-solid fa-database" style="color: #15803d; margin-right: 5px;"></i>Ringkasan Source Data Inputan:</div>
-                <div>Total Baris Sampel / Truk: <strong>${filteredRows.length.toLocaleString('id-ID')} baris</strong> (${estSet.size} Supply Chain) &nbsp;|&nbsp; Total Janjang: <strong>${sumTot.toLocaleString('id-ID')} Jjg</strong></div>
+                <div>Total Baris Sampel / Truk: <strong>${filteredRows.length.toLocaleString('id-ID')} baris</strong> (${estSet.size} Supply Chain) &nbsp;|&nbsp; Net FFB: <strong>${sumNet.toLocaleString('id-ID')} kg</strong> &nbsp;|&nbsp; Total Janjang: <strong>${sumTot.toLocaleString('id-ID')} Jjg</strong></div>
                 <div style="margin-top: 4px; font-size: 0.78rem; color: #475569;">
                     Unripe: <strong>${pct(sumUn)}%</strong> &bull;
                     Underripe: <strong>${pct(sumUnd)}%</strong> &bull;
@@ -25111,10 +25148,13 @@ window.buildFFQCropSourceWorkbookBuffer = function(meta, filteredRows) {
         [
             'NO',
             'TANGGAL',
+            'TIME CHECK',
+            'NO. SP',
             'SUPPLY CHAIN',
             'DIVISI',
             'BLOK',
             'TRUK',
+            'NET FFB (KG)',
             'TOTAL JANJANG',
             'JJG UNRIPE',
             'JJG UNDERRIPE',
@@ -25133,10 +25173,11 @@ window.buildFFQCropSourceWorkbookBuffer = function(meta, filteredRows) {
         ]
     ];
 
-    let sumTot = 0, sumUn = 0, sumUnd = 0, sumOv = 0, sumEmp = 0, sumNorm = 0, sumLong = 0, sumRat = 0;
+    let sumNet = 0, sumTot = 0, sumUn = 0, sumUnd = 0, sumOv = 0, sumEmp = 0, sumNorm = 0, sumLong = 0, sumRat = 0;
     const estateAgg = {};
 
     filteredRows.forEach((r, idx) => {
+        const netKg = parseFloat(r.net_ffb_kg) || 0;
         const tot = parseInt(r.total_janjang, 10) || 0;
         const un = parseInt(r.unripe, 10) || 0;
         const und = parseInt(r.underripe, 10) || 0;
@@ -25146,6 +25187,7 @@ window.buildFFQCropSourceWorkbookBuffer = function(meta, filteredRows) {
         const lng = parseInt(r.long_stalk, 10) || 0;
         const rat = parseInt(r.rat_damage, 10) || 0;
 
+        sumNet += netKg;
         sumTot += tot;
         sumUn += un;
         sumUnd += und;
@@ -25157,9 +25199,10 @@ window.buildFFQCropSourceWorkbookBuffer = function(meta, filteredRows) {
 
         const estKey = r.estate || '-';
         if (!estateAgg[estKey]) {
-            estateAgg[estKey] = { count: 0, tot: 0, un: 0, und: 0, ov: 0, emp: 0, norm: 0, lng: 0, rat: 0 };
+            estateAgg[estKey] = { count: 0, netKg: 0, tot: 0, un: 0, und: 0, ov: 0, emp: 0, norm: 0, lng: 0, rat: 0 };
         }
         estateAgg[estKey].count += 1;
+        estateAgg[estKey].netKg += netKg;
         estateAgg[estKey].tot += tot;
         estateAgg[estKey].un += un;
         estateAgg[estKey].und += und;
@@ -25172,10 +25215,13 @@ window.buildFFQCropSourceWorkbookBuffer = function(meta, filteredRows) {
         aoaMain.push([
             idx + 1,
             fmtDate(r.date),
+            r.time_check || '-',
+            r.sp_no || '-',
             estKey,
             r.divisi || '-',
             r.blok || '-',
             r.no_truck || '-',
+            netKg,
             tot,
             un,
             und,
@@ -25198,10 +25244,13 @@ window.buildFFQCropSourceWorkbookBuffer = function(meta, filteredRows) {
     aoaMain.push([
         '',
         '',
+        '',
+        '',
         'TOTAL / RATA-RATA',
         '',
         '',
         `${filteredRows.length} Truk`,
+        Number(sumNet.toFixed(2)),
         sumTot,
         sumUn,
         sumUnd,
@@ -25230,6 +25279,7 @@ window.buildFFQCropSourceWorkbookBuffer = function(meta, filteredRows) {
             'NO',
             'SUPPLY CHAIN',
             'JUMLAH TRUK',
+            'NET FFB (KG)',
             'TOTAL JANJANG',
             'JJG UNRIPE',
             'JJG UNDERRIPE',
@@ -25254,6 +25304,7 @@ window.buildFFQCropSourceWorkbookBuffer = function(meta, filteredRows) {
             idx + 1,
             estName,
             a.count,
+            Number(a.netKg.toFixed(2)),
             a.tot,
             a.un,
             a.und,
@@ -25277,6 +25328,7 @@ window.buildFFQCropSourceWorkbookBuffer = function(meta, filteredRows) {
         '',
         'TOTAL / RATA-RATA',
         filteredRows.length,
+        Number(sumNet.toFixed(2)),
         sumTot,
         sumUn,
         sumUnd,
@@ -25306,10 +25358,13 @@ window.buildFFQCropSourceWorkbookBuffer = function(meta, filteredRows) {
         ];
         wsMain['!cols'] = [
             { wch: 6 },
-            { wch: 15 },
+            { wch: 13 },
+            { wch: 12 },
+            { wch: 12 },
             { wch: 24 },
             { wch: 10 },
             { wch: 10 },
+            { wch: 14 },
             { wch: 14 },
             { wch: 15 },
             { wch: 12 },
@@ -25339,6 +25394,7 @@ window.buildFFQCropSourceWorkbookBuffer = function(meta, filteredRows) {
         wsSummary['!cols'] = [
             { wch: 6 },
             { wch: 24 },
+            { wch: 14 },
             { wch: 14 },
             { wch: 15 },
             { wch: 12 },

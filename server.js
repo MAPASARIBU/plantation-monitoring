@@ -370,13 +370,28 @@ async function initDB() {
 
         await pool.query(`CREATE TABLE IF NOT EXISTS ffb_crop_quality (
             id SERIAL PRIMARY KEY,
-            date TEXT, mill TEXT, estate TEXT, divisi TEXT, blok TEXT, no_truck TEXT,
+            date TEXT, mill TEXT, estate TEXT, time_check TEXT DEFAULT '', sp_no TEXT DEFAULT '', divisi TEXT, blok TEXT, no_truck TEXT, net_ffb_kg REAL DEFAULT 0,
             unripe INTEGER, underripe INTEGER, normal_ripe INTEGER,
             over_ripe INTEGER, empty_bunch INTEGER, long_stalk INTEGER, rat_damage INTEGER DEFAULT 0, total_janjang INTEGER
         )`);
 
         try {
             await pool.query(`ALTER TABLE ffb_crop_quality ADD COLUMN rat_damage INTEGER DEFAULT 0`);
+        } catch (e) {
+            // Ignore if column already exists
+        }
+        try {
+            await pool.query(`ALTER TABLE ffb_crop_quality ADD COLUMN time_check TEXT DEFAULT ''`);
+        } catch (e) {
+            // Ignore if column already exists
+        }
+        try {
+            await pool.query(`ALTER TABLE ffb_crop_quality ADD COLUMN sp_no TEXT DEFAULT ''`);
+        } catch (e) {
+            // Ignore if column already exists
+        }
+        try {
+            await pool.query(`ALTER TABLE ffb_crop_quality ADD COLUMN net_ffb_kg REAL DEFAULT 0`);
         } catch (e) {
             // Ignore if column already exists
         }
@@ -2725,12 +2740,12 @@ app.get('/api/ffb_crop_quality/range/:mill/:startDate/:endDate', async (req, res
 
 app.post('/api/ffb_crop_quality/add', async (req, res) => {
     try {
-        const { date, mill, estate, divisi, blok, no_truck, unripe, underripe, normal_ripe, over_ripe, empty_bunch, long_stalk, rat_damage, total_janjang } = req.body;
+        const { date, mill, estate, time_check, sp_no, divisi, blok, no_truck, net_ffb_kg, unripe, underripe, normal_ripe, over_ripe, empty_bunch, long_stalk, rat_damage, total_janjang } = req.body;
         const result = await pool.query(`INSERT INTO ffb_crop_quality (
-            date, mill, estate, divisi, blok, no_truck,
+            date, mill, estate, time_check, sp_no, divisi, blok, no_truck, net_ffb_kg,
             unripe, underripe, normal_ripe, over_ripe, empty_bunch, long_stalk, rat_damage, total_janjang
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`, 
-        [date, mill, estate, divisi || '', blok || '', no_truck,
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`, 
+        [date, mill, estate, time_check || '', sp_no || '', divisi || '', blok || '', no_truck, parseFloat(net_ffb_kg) || 0,
          parseInt(unripe) || 0, parseInt(underripe) || 0, parseInt(normal_ripe) || 0, parseInt(over_ripe) || 0, parseInt(empty_bunch) || 0, parseInt(long_stalk) || 0, parseInt(rat_damage) || 0, parseInt(total_janjang) || 0]);
         res.json({ success: true, id: result.rows[0]?.id });
     } catch (err) {
@@ -2741,13 +2756,13 @@ app.post('/api/ffb_crop_quality/add', async (req, res) => {
 app.put('/api/ffb_crop_quality/:id', async (req, res) => {
     try {
         const { id } = req.params;
-        const { date, estate, divisi, blok, no_truck, unripe, underripe, normal_ripe, over_ripe, empty_bunch, long_stalk, rat_damage, total_janjang } = req.body;
+        const { date, estate, time_check, sp_no, divisi, blok, no_truck, net_ffb_kg, unripe, underripe, normal_ripe, over_ripe, empty_bunch, long_stalk, rat_damage, total_janjang } = req.body;
         await pool.query(`UPDATE ffb_crop_quality SET
-            date = $1, estate = $2, divisi = $3, blok = $4, no_truck = $5,
-            unripe = $6, underripe = $7, normal_ripe = $8, over_ripe = $9,
-            empty_bunch = $10, long_stalk = $11, rat_damage = $12, total_janjang = $13
-            WHERE id = $14`,
-        [date, estate, divisi || '', blok || '', no_truck,
+            date = $1, estate = $2, time_check = $3, sp_no = $4, divisi = $5, blok = $6, no_truck = $7, net_ffb_kg = $8,
+            unripe = $9, underripe = $10, normal_ripe = $11, over_ripe = $12,
+            empty_bunch = $13, long_stalk = $14, rat_damage = $15, total_janjang = $16
+            WHERE id = $17`,
+        [date, estate, time_check || '', sp_no || '', divisi || '', blok || '', no_truck, parseFloat(net_ffb_kg) || 0,
          parseInt(unripe) || 0, parseInt(underripe) || 0, parseInt(normal_ripe) || 0, parseInt(over_ripe) || 0,
          parseInt(empty_bunch) || 0, parseInt(long_stalk) || 0, parseInt(rat_damage) || 0, parseInt(total_janjang) || 0, id]);
         res.json({ success: true });
@@ -2759,13 +2774,13 @@ app.put('/api/ffb_crop_quality/:id', async (req, res) => {
 app.post('/api/ffb_crop_quality/update/:id', async (req, res) => {
     try {
         const { id } = req.params;
-        const { date, estate, divisi, blok, no_truck, unripe, underripe, normal_ripe, over_ripe, empty_bunch, long_stalk, rat_damage, total_janjang } = req.body;
+        const { date, estate, time_check, sp_no, divisi, blok, no_truck, net_ffb_kg, unripe, underripe, normal_ripe, over_ripe, empty_bunch, long_stalk, rat_damage, total_janjang } = req.body;
         await pool.query(`UPDATE ffb_crop_quality SET
-            date = $1, estate = $2, divisi = $3, blok = $4, no_truck = $5,
-            unripe = $6, underripe = $7, normal_ripe = $8, over_ripe = $9,
-            empty_bunch = $10, long_stalk = $11, rat_damage = $12, total_janjang = $13
-            WHERE id = $14`,
-        [date, estate, divisi || '', blok || '', no_truck,
+            date = $1, estate = $2, time_check = $3, sp_no = $4, divisi = $5, blok = $6, no_truck = $7, net_ffb_kg = $8,
+            unripe = $9, underripe = $10, normal_ripe = $11, over_ripe = $12,
+            empty_bunch = $13, long_stalk = $14, rat_damage = $15, total_janjang = $16
+            WHERE id = $17`,
+        [date, estate, time_check || '', sp_no || '', divisi || '', blok || '', no_truck, parseFloat(net_ffb_kg) || 0,
          parseInt(unripe) || 0, parseInt(underripe) || 0, parseInt(normal_ripe) || 0, parseInt(over_ripe) || 0,
          parseInt(empty_bunch) || 0, parseInt(long_stalk) || 0, parseInt(rat_damage) || 0, parseInt(total_janjang) || 0, id]);
         res.json({ success: true });
@@ -2852,10 +2867,10 @@ app.post('/api/ffb_crop_quality', async (req, res) => {
         try {
             const item = req.body;
             const result = await pool.query(`INSERT INTO ffb_crop_quality (
-                date, mill, estate, divisi, blok, no_truck,
+                date, mill, estate, time_check, sp_no, divisi, blok, no_truck, net_ffb_kg,
                 unripe, underripe, normal_ripe, over_ripe, empty_bunch, long_stalk, rat_damage, total_janjang
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`, 
-            [item.date, item.mill, item.estate, item.divisi || '', item.blok || '', item.no_truck,
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`, 
+            [item.date, item.mill, item.estate, item.time_check || '', item.sp_no || '', item.divisi || '', item.blok || '', item.no_truck, parseFloat(item.net_ffb_kg) || 0,
              parseInt(item.unripe) || 0, parseInt(item.underripe) || 0, parseInt(item.normal_ripe) || 0, parseInt(item.over_ripe) || 0, parseInt(item.empty_bunch) || 0, parseInt(item.long_stalk) || 0, parseInt(item.rat_damage) || 0, parseInt(item.total_janjang) || 0]);
             return res.json({ success: true, id: result.rows[0]?.id });
         } catch (err) {
@@ -2874,10 +2889,10 @@ app.post('/api/ffb_crop_quality', async (req, res) => {
             for (let item of entries) {
                 if (item.estate) {
                     await client.query(`INSERT INTO ffb_crop_quality (
-                        date, mill, estate, divisi, blok, no_truck,
+                        date, mill, estate, time_check, sp_no, divisi, blok, no_truck, net_ffb_kg,
                         unripe, underripe, normal_ripe, over_ripe, empty_bunch, long_stalk, rat_damage, total_janjang
-                    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`, 
-                    [date, mill, item.estate, item.divisi, item.blok, item.no_truck,
+                    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`, 
+                    [date, mill, item.estate, item.time_check || '', item.sp_no || '', item.divisi, item.blok, item.no_truck, parseFloat(item.net_ffb_kg) || 0,
                      item.unripe, item.underripe, item.normal_ripe, item.over_ripe, item.empty_bunch, item.long_stalk, item.rat_damage || 0, item.total_janjang]);
                 }
             }

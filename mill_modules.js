@@ -2752,10 +2752,13 @@ window.views.ffb_quality = `
             <table class="data-table" id="ffb-crop-table" style="font-size: 0.8rem; width: 100%; text-align: center;">
                 <thead>
                     <tr>
+                        <th rowspan="2">Time Check</th>
+                        <th rowspan="2">No. SP</th>
                         <th rowspan="2">Estate</th>
                         <th rowspan="2">Divisi</th>
                         <th rowspan="2">Blok</th>
                         <th rowspan="2">No. Truck</th>
+                        <th rowspan="2">Net FFB (kg)</th>
                         <th rowspan="2">Total Janjang</th>
                         <th colspan="2">Unripe</th>
                         <th colspan="2">Underripe</th>
@@ -2781,7 +2784,8 @@ window.views.ffb_quality = `
                 </tbody>
                 <tfoot>
                     <tr style="background-color: #f1f5f9; font-weight: bold;">
-                        <td colspan="4" style="text-align: right;">TOTAL / AVERAGE:</td>
+                        <td colspan="6" style="text-align: right;">TOTAL / AVERAGE:</td>
+                        <td id="fqc-tot-net-ffb">0</td>
                         <td id="fqc-tot-jjg">0</td>
                         <td id="fqc-tot-unripe">0</td><td id="fqc-avg-unripe">0.0</td>
                         <td id="fqc-tot-under">0</td><td id="fqc-avg-under">0.0</td>
@@ -3162,6 +3166,16 @@ window.views.ffb_quality = `
                 <label>Tanggal</label>
                 <input type="hidden" id="fqc-modal-edit-id"><input type="date" id="fqc-modal-date" class="form-control">
             </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div class="form-group">
+                    <label>Time Check <span style="font-weight:400; font-size:0.76rem; color:#64748b;">(Pilih / Ketik)</span></label>
+                    <input type="time" id="fqc-modal-time-check" class="form-control">
+                </div>
+                <div class="form-group">
+                    <label>Nomor SP</label>
+                    <input type="text" id="fqc-modal-sp-no" class="form-control" placeholder="Contoh: 4354">
+                </div>
+            </div>
             <div class="form-group">
                 <label>Pilihan Supply Chain</label>
                 <select id="fqc-modal-estate" class="form-control" required onchange="window.onFFBCropModalEstateChange(this.value)"></select>
@@ -3181,6 +3195,10 @@ window.views.ffb_quality = `
             <div class="form-group">
                 <label>Nomor Truk</label>
                 <input type="text" id="fqc-modal-truck" class="form-control" required>
+            </div>
+            <div class="form-group">
+                <label>Net FFB (kg)</label>
+                <input type="number" step="any" min="0" id="fqc-modal-net-ffb" class="form-control" placeholder="Contoh: 4370">
             </div>
             <div class="form-group">
                 <label>Total Janjang</label>
@@ -3893,11 +3911,15 @@ window.renderFFBCropTable = function(isSingleDay = true) {
             }
             if (!actionHtml) actionHtml = '-';
 
+            const netFfbVal = parseFloat(data.net_ffb_kg) || 0;
             tr.innerHTML = `
+                <td>${data.time_check || '-'}</td>
+                <td>${data.sp_no || '-'}</td>
                 <td>${getAbbr(data.estate)}</td>
                 <td>${data.divisi || '-'}</td>
                 <td>${data.blok || '-'}</td>
                 <td>${data.no_truck}</td>
+                <td>${netFfbVal > 0 ? netFfbVal.toLocaleString('id-ID') : '-'}</td>
                 <td>${tot}</td>
                 <td>${data.unripe || 0}</td><td>${p_unripe}</td>
                 <td>${data.underripe || 0}</td><td>${p_under}</td>
@@ -3994,8 +4016,9 @@ window.renderFFBCropTable = function(isSingleDay = true) {
 };
 
 window.calculateFFBCropAverages = function() {
-    let t_tot = 0, t_unripe = 0, t_under = 0, t_normal = 0, t_over = 0, t_empty = 0, t_long = 0, t_rat = 0;
+    let t_net_ffb = 0, t_tot = 0, t_unripe = 0, t_under = 0, t_normal = 0, t_over = 0, t_empty = 0, t_long = 0, t_rat = 0;
     window.ffbCropQualityData.forEach(d => {
+        t_net_ffb += parseFloat(d.net_ffb_kg) || 0;
         t_tot += parseInt(d.total_janjang) || 0;
         t_unripe += parseInt(d.unripe) || 0;
         t_under += parseInt(d.underripe) || 0;
@@ -4005,6 +4028,9 @@ window.calculateFFBCropAverages = function() {
         t_long += parseInt(d.long_stalk) || 0;
         t_rat += parseInt(d.rat_damage) || 0;
     });
+
+    const elTotNet = document.getElementById('fqc-tot-net-ffb');
+    if (elTotNet) elTotNet.innerText = t_net_ffb > 0 ? t_net_ffb.toLocaleString('id-ID') : '0';
 
     const elTotJjg = document.getElementById('fqc-tot-jjg');
     if (elTotJjg) {
@@ -4150,6 +4176,12 @@ window.openFFBCropModal = function() {
     window.currentEditingCropId = null;
     window.currentEditingCropIndex = null;
 
+    const allModals = document.querySelectorAll('#modal-ffb-crop-quality');
+    if (allModals.length > 1) {
+        for (let i = 0; i < allModals.length - 1; i++) {
+            allModals[i].remove();
+        }
+    }
     const modal = document.getElementById('modal-ffb-crop-quality');
     if (modal) {
         if (typeof document !== 'undefined' && document.body && modal.parentNode !== document.body) { document.body.appendChild(modal); }
@@ -4166,6 +4198,11 @@ window.openFFBCropModal = function() {
     const fqDateElem = document.getElementById('fq-date');
     const date = fqDateElem ? fqDateElem.value : window.getLocalDate();
     document.getElementById('fqc-modal-date').value = date;
+
+    const now = new Date();
+    const nowTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    if (document.getElementById('fqc-modal-time-check')) document.getElementById('fqc-modal-time-check').value = nowTime;
+    if (document.getElementById('fqc-modal-sp-no')) document.getElementById('fqc-modal-sp-no').value = '';
     
     let estatesOpts = typeof masterData !== 'undefined' && masterData.supply_chain 
         ? masterData.supply_chain.filter(s => s.is_ffb !== false).map(s => `<option value="${s.estate}">${s.estate}</option>`).join('')
@@ -4179,6 +4216,7 @@ window.openFFBCropModal = function() {
         window.onFFBCropModalEstateChange(currentEst);
     }
     document.getElementById('fqc-modal-truck').value = '';
+    if (document.getElementById('fqc-modal-net-ffb')) document.getElementById('fqc-modal-net-ffb').value = '';
     document.getElementById('fqc-modal-unripe').value = '';
     document.getElementById('fqc-modal-underripe').value = '';
     document.getElementById('fqc-modal-normal').value = '';
@@ -4196,6 +4234,12 @@ window.openFFBCropEditModal = function(index) {
     window.currentEditingCropId = data.id || null;
     window.currentEditingCropIndex = index;
 
+    const allModals = document.querySelectorAll('#modal-ffb-crop-quality');
+    if (allModals.length > 1) {
+        for (let i = 0; i < allModals.length - 1; i++) {
+            allModals[i].remove();
+        }
+    }
     const modal = document.getElementById('modal-ffb-crop-quality');
     if (modal) {
         if (typeof document !== 'undefined' && document.body && modal.parentNode !== document.body) { document.body.appendChild(modal); }
@@ -4210,6 +4254,8 @@ window.openFFBCropEditModal = function(index) {
     if (btnEl) btnEl.innerText = 'Update Perubahan';
 
     document.getElementById('fqc-modal-date').value = data.date || window.getLocalDate();
+    if (document.getElementById('fqc-modal-time-check')) document.getElementById('fqc-modal-time-check').value = data.time_check || '';
+    if (document.getElementById('fqc-modal-sp-no')) document.getElementById('fqc-modal-sp-no').value = data.sp_no || '';
     
     let estatesOpts = typeof masterData !== 'undefined' && masterData.supply_chain 
         ? masterData.supply_chain.filter(s => s.is_ffb !== false).map(s => `<option value="${s.estate}" ${s.estate === data.estate ? 'selected' : ''}>${s.estate}</option>`).join('')
@@ -4220,6 +4266,7 @@ window.openFFBCropEditModal = function(index) {
     document.getElementById('fqc-modal-blok-container').innerHTML = `<input type="text" id="fqc-modal-blok" class="form-control" value="${data.blok || ''}">`;
     
     document.getElementById('fqc-modal-truck').value = data.no_truck || '';
+    if (document.getElementById('fqc-modal-net-ffb')) document.getElementById('fqc-modal-net-ffb').value = (data.net_ffb_kg !== undefined && data.net_ffb_kg !== null && data.net_ffb_kg !== 0) ? data.net_ffb_kg : '';
     document.getElementById('fqc-modal-total').value = data.total_janjang || 0;
     document.getElementById('fqc-modal-unripe').value = data.unripe || 0;
     document.getElementById('fqc-modal-underripe').value = data.underripe || 0;
@@ -4251,10 +4298,13 @@ window.submitFFBCropModal = async function() {
     const mainDate = fqDateElem ? fqDateElem.value : null;
     const saveDate = modalDate || mainDate || window.getLocalDate();
 
+    const timeCheck = document.getElementById('fqc-modal-time-check') ? document.getElementById('fqc-modal-time-check').value.trim() : '';
+    const spNo = document.getElementById('fqc-modal-sp-no') ? document.getElementById('fqc-modal-sp-no').value.trim() : '';
     const estate = document.getElementById('fqc-modal-estate').value;
     const divisi = document.getElementById('fqc-modal-divisi') ? document.getElementById('fqc-modal-divisi').value : '';
     const blok = document.getElementById('fqc-modal-blok') ? document.getElementById('fqc-modal-blok').value : '';
     const truck = document.getElementById('fqc-modal-truck').value;
+    const netFfbKg = parseFloat(document.getElementById('fqc-modal-net-ffb') ? document.getElementById('fqc-modal-net-ffb').value : 0) || 0;
     
     const u = parseInt(document.getElementById('fqc-modal-unripe').value) || 0;
     const un = parseInt(document.getElementById('fqc-modal-underripe').value) || 0;
@@ -4278,9 +4328,12 @@ window.submitFFBCropModal = async function() {
         date: saveDate,
         mill: mill,
         estate: estate,
+        time_check: timeCheck,
+        sp_no: spNo,
         divisi: divisi,
         blok: blok,
         no_truck: truck,
+        net_ffb_kg: netFfbKg,
         unripe: u,
         underripe: un,
         normal_ripe: n,
