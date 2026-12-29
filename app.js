@@ -2737,7 +2737,7 @@ Object.assign(views, {
                 </div>
                 
                 <form id="form-tonase" style="margin-top: 15px;" onsubmit="event.preventDefault(); saveTonaseData();">
-                    <div class="form-group" style="display: flex; gap: 15px; max-width: 600px; margin-bottom: 15px;">
+                    <div class="form-group" style="display: flex; gap: 15px; max-width: 820px; margin-bottom: 15px; flex-wrap: wrap; align-items: flex-end;">
                         <div style="flex:1;">
                             <label>Tanggal</label>
                             <input type="date" id="t-date" class="form-control" required onchange="loadTonaseInputData()">
@@ -2773,6 +2773,12 @@ Object.assign(views, {
                                 <option>23:00</option>
                                 <option>24:00</option>
                             </select>
+                        </div>
+                        <div style="flex: 0 0 auto; display: none;" id="container-real-alltime">
+                            <label style="display: block; margin-bottom: 4px;">Input Semua Jam</label>
+                            <button type="button" id="btn-real-alltime" class="btn" style="background-color: #0284c7; color: white; height: 38px; padding: 0 14px; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; font-weight: 600;" onclick="openTonaseAllTimeModal()">
+                                <i class="fa-solid fa-table-cells"></i> All Time (06:00 - 24:00)
+                            </button>
                         </div>
                     </div>
                     
@@ -10631,6 +10637,7 @@ window.openTonaseModal = (mode) => {
     
     if (mode === 'plan') {
         document.getElementById('tonase-form-title').innerText = 'Input Target (Plan) Tonase';
+        if (document.getElementById('container-real-alltime')) document.getElementById('container-real-alltime').style.display = 'none';
         if (document.getElementById('container-plan-mode')) document.getElementById('container-plan-mode').style.display = 'block';
         const planMode = document.getElementById('t-plan-mode') ? document.getElementById('t-plan-mode').value : 'single';
         document.getElementById('container-t-hour').style.display = planMode === 'grid' ? 'none' : 'block';
@@ -10642,6 +10649,7 @@ window.openTonaseModal = (mode) => {
         }
     } else {
         document.getElementById('tonase-form-title').innerText = 'Input Realisasi Tonase';
+        if (document.getElementById('container-real-alltime')) document.getElementById('container-real-alltime').style.display = 'block';
         if (document.getElementById('container-plan-mode')) document.getElementById('container-plan-mode').style.display = 'none';
         document.getElementById('container-t-hour').style.display = 'block';
         document.getElementById('t-btn-label').innerText = 'Simpan Realisasi';
@@ -11148,6 +11156,775 @@ window.saveTonaseData = async () => {
     } catch(e) {
         console.error(e);
         alert('Terjadi kesalahan jaringan.');
+    }
+};
+
+// --- TONASE REALISASI ALL TIME (06:00 - 24:00) MODAL ---
+window.TONASE_ALLTIME_SLOTS = [
+    { hour: '06:00' },
+    { hour: '07:00' },
+    { hour: '08:00' },
+    { hour: '09:00' },
+    { hour: '10:00' },
+    { hour: '11:00' },
+    { hour: '12:00' },
+    { hour: '13:00' },
+    { hour: '14:00' },
+    { hour: '15:00' },
+    { hour: '16:00' },
+    { hour: '17:00' },
+    { hour: '18:00' },
+    { hour: '19:00' },
+    { hour: '20:00' },
+    { hour: '21:00' },
+    { hour: '22:00' },
+    { hour: '23:00' },
+    { hour: '24:00' }
+];
+
+window.getTonaseActiveMill = () => {
+    const millDropdown = document.getElementById('monitor-tonase-mill');
+    let mill = currentUser && currentUser.estate;
+
+    if (!mill || (!mill.toUpperCase().includes('MILL') && !mill.toUpperCase().includes('POM'))) {
+        let foundMill = null;
+        if (window.masterData && window.masterData.supply_chain) {
+            const sc = window.masterData.supply_chain.find(x => x.estate === (currentUser && currentUser.estate));
+            if (sc && sc.mill) foundMill = sc.mill;
+        }
+        mill = foundMill || 'Bunga Tanjung Mill';
+        mill = 'ALL';
+
+        if (millDropdown) {
+            if (millDropdown.options.length === 0) {
+                const region = window.getRegionForUnit(currentUser && currentUser.estate) || 'BENGKULU';
+                if (window.REGION_DATA[region] && window.REGION_DATA[region].mills) {
+                    window.REGION_DATA[region].mills.forEach(m => {
+                        millDropdown.innerHTML += '<option value="' + m + '">' + m + '</option>';
+                    });
+                }
+            }
+            if (millDropdown.offsetParent !== null) {
+                mill = millDropdown.value || mill;
+            }
+        }
+    } else {
+        if (millDropdown) millDropdown.style.display = 'none';
+    }
+    return mill;
+};
+
+window.parseTonaseCellNumber = (raw) => {
+    if (raw === null || raw === undefined) return '';
+    let s = String(raw).trim();
+    if (!s || s === '-' || s === '—' || s === '–') return '';
+    s = s.replace(/\s+/g, '');
+    const hasComma = s.includes(',');
+    const hasDot = s.includes('.');
+    if (hasComma && hasDot) {
+        if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+            s = s.replace(/\./g, '').replace(',', '.');
+        } else {
+            s = s.replace(/,/g, '');
+        }
+    } else if (hasComma) {
+        s = s.replace(',', '.');
+    }
+    s = s.replace(/[^0-9.-]/g, '');
+    const num = parseFloat(s);
+    if (isNaN(num) || num <= 0) return '';
+    return parseFloat(num.toFixed(2));
+};
+
+window.ensureTonaseAllTimeModal = () => {
+    let modal = document.getElementById('tonase-alltime-modal');
+    if (modal) return modal;
+
+    const styleId = 'tonase-alltime-style';
+    if (!document.getElementById(styleId)) {
+        const styleEl = document.createElement('style');
+        styleEl.id = styleId;
+        styleEl.textContent = `
+            #tonase-alltime-table {
+                border-collapse: separate;
+                border-spacing: 0;
+                width: 100%;
+                font-size: 0.82rem;
+                background: #ffffff;
+            }
+            #tonase-alltime-table th,
+            #tonase-alltime-table td {
+                border-right: 1px solid #475569;
+                border-bottom: 1px solid #475569;
+                padding: 0;
+            }
+            #tonase-alltime-table thead th {
+                border-top: 1px solid #475569;
+                background-color: #d9e1ec;
+                color: #0f172a;
+                font-weight: 700;
+                text-align: center;
+                padding: 6px 4px;
+                position: sticky;
+                top: 0;
+                z-index: 10;
+                white-space: nowrap;
+                line-height: 1.2;
+            }
+            #tonase-alltime-table th.col-estate,
+            #tonase-alltime-table td.col-estate {
+                position: sticky;
+                left: 0;
+                z-index: 12;
+                border-left: 1px solid #475569;
+                min-width: 210px;
+                max-width: 260px;
+                padding: 5px 10px;
+                text-align: left;
+                font-weight: 700;
+                white-space: nowrap;
+            }
+            #tonase-alltime-table thead th.col-estate {
+                z-index: 20;
+                text-align: center;
+                background-color: #d9e1ec;
+            }
+            #tonase-alltime-table tbody tr td.col-estate {
+                background-color: #e8f5e9;
+                color: #0f172a;
+            }
+            #tonase-alltime-table tbody tr td.col-hour {
+                background-color: #e8f5e9;
+                min-width: 68px;
+                width: 68px;
+            }
+            #tonase-alltime-table thead th.col-ritase {
+                background-color: #fde68a;
+                color: #78350f;
+                min-width: 72px;
+                width: 72px;
+            }
+            #tonase-alltime-table tbody tr td.col-ritase {
+                background-color: #fef9c3;
+                min-width: 72px;
+                width: 72px;
+            }
+            #tonase-alltime-table tbody tr:hover td.col-estate,
+            #tonase-alltime-table tbody tr:hover td.col-hour {
+                background-color: #dcfce7;
+            }
+            #tonase-alltime-table tbody tr:hover td.col-ritase {
+                background-color: #fef08a;
+            }
+            #tonase-alltime-table th.col-total,
+            #tonase-alltime-table td.col-total {
+                position: sticky;
+                right: 0;
+                z-index: 12;
+                min-width: 82px;
+                padding: 5px 8px;
+                text-align: right;
+                font-weight: 700;
+                white-space: nowrap;
+                box-shadow: -2px 0 4px rgba(15, 23, 42, 0.08);
+            }
+            #tonase-alltime-table thead th.col-total {
+                z-index: 20;
+                text-align: center;
+                background-color: #d9e1ec;
+            }
+            #tonase-alltime-table tbody td.col-total {
+                background-color: #e2f0d9;
+                color: #0f172a;
+            }
+            #tonase-alltime-table tfoot td {
+                position: sticky;
+                bottom: 0;
+                z-index: 15;
+                background-color: #9bc2e6;
+                color: #0f172a;
+                font-weight: 700;
+                padding: 6px 6px;
+                text-align: right;
+                border-top: 2px solid #334155;
+            }
+            #tonase-alltime-table tfoot td.col-estate {
+                z-index: 22;
+                text-align: center;
+                background-color: #9bc2e6;
+            }
+            #tonase-alltime-table tfoot td.col-total {
+                z-index: 22;
+                background-color: #8ab4dc;
+            }
+            #tonase-alltime-table input.tonase-alltime-input,
+            #tonase-alltime-table input.tonase-alltime-ritase-input {
+                width: 100%;
+                height: 30px;
+                border: none;
+                outline: none;
+                background: transparent;
+                text-align: right;
+                padding: 2px 6px;
+                font-size: 0.82rem;
+                color: #0f172a;
+                font-family: inherit;
+                box-sizing: border-box;
+            }
+            #tonase-alltime-table input.tonase-alltime-ritase-input {
+                text-align: center;
+                font-weight: 600;
+            }
+            #tonase-alltime-table input.tonase-alltime-input:focus,
+            #tonase-alltime-table input.tonase-alltime-ritase-input:focus {
+                background-color: #ffffff;
+                box-shadow: inset 0 0 0 2px #0284c7;
+            }
+            #tonase-alltime-table input.tonase-alltime-input.has-value {
+                font-weight: 500;
+            }
+        `;
+        document.head.appendChild(styleEl);
+    }
+
+    modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.id = 'tonase-alltime-modal';
+    modal.style.cssText = 'display:none; z-index: 1100;';
+    modal.innerHTML = `
+        <div class="modal-content" style="width: 98%; max-width: 98vw; max-height: 92vh; display: flex; flex-direction: column; overflow: hidden;">
+            <div class="modal-header" style="flex-shrink: 0;">
+                <h2 style="margin:0; display:flex; align-items:center; gap:8px;">
+                    <i class="fa-solid fa-table-cells" style="color:#0284c7;"></i>
+                    Input Realisasi Tonase - All Time (06:00 - 24:00)
+                </h2>
+                <button type="button" class="modal-close" onclick="closeTonaseAllTimeModal()">&times;</button>
+            </div>
+
+            <div style="display: flex; flex-wrap: wrap; gap: 15px; align-items: flex-end; justify-content: space-between; margin-top: 12px; margin-bottom: 10px; flex-shrink: 0;">
+                <div style="display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap;">
+                    <div>
+                        <label style="display:block; font-weight:600; font-size:0.85rem; margin-bottom:4px;">Tanggal</label>
+                        <input type="date" id="t-alltime-date" class="form-control" style="min-width: 170px;" onchange="loadTonaseAllTimeData()">
+                    </div>
+                    <button type="button" class="btn" style="background-color: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; height: 38px;" onclick="switchBackToSingleHourRealisasi()">
+                        <i class="fa-solid fa-clock"></i> Mode 1 Jam
+                    </button>
+                </div>
+                <div style="background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; padding: 7px 12px; border-radius: 6px; font-size: 0.8rem; max-width: 680px;">
+                    <i class="fa-solid fa-paste"></i> <strong>Copy-Paste Excel:</strong> Klik sel awal (Estate &amp; jam tujuan) lalu tekan <strong>Ctrl+V</strong>. Semua jam <strong>06:00 - 24:00</strong> langsung terisi &amp; Total otomatis dihitung (satuan Ton).
+                </div>
+            </div>
+
+            <div id="tonase-alltime-grid-container" style="flex: 1 1 auto; overflow: auto; border: 1px solid #94a3b8; border-radius: 4px; background: #fff; min-height: 240px;">
+                <div style="text-align:center; padding: 30px; color:#64748b;">Memuat tabel All Time...</div>
+            </div>
+
+            <div style="margin-top: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; flex-shrink: 0;">
+                <div style="font-size: 0.78rem; color: #64748b; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                    <span><i class="fa-solid fa-circle-info"></i> Nilai kosong / <code>-</code> disimpan sebagai 0. Kolom <strong>Ritase</strong> menyimpan total trip harian per estate (untuk hitung rata-rata Ton/Trip).</span>
+                    <span id="tonase-alltime-avg-badge" style="display:none; background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; padding:2px 8px; border-radius:4px; font-weight:700;"></span>
+                </div>
+                <div style="display: flex; gap: 10px;">
+                    <button type="button" class="btn" style="background-color: #ef4444; color: white;" onclick="resetTonaseAllTimeInputs()">
+                        <i class="fa-solid fa-rotate-left"></i> Reset ke 0
+                    </button>
+                    <button type="button" class="btn" style="background-color: #e2e8f0; color: #333;" onclick="closeTonaseAllTimeModal()">Batal</button>
+                    <button type="button" id="btn-save-tonase-alltime" class="btn btn-primary" onclick="saveTonaseAllTimeData()">
+                        <i class="fa-solid fa-save"></i> Simpan Realisasi
+                    </button>
+                </div>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(modal);
+    return modal;
+};
+
+window.closeTonaseAllTimeModal = () => {
+    const modal = document.getElementById('tonase-alltime-modal');
+    if (modal) modal.style.display = 'none';
+};
+
+window.switchBackToSingleHourRealisasi = () => {
+    const allTimeDate = document.getElementById('t-alltime-date');
+    const singleDate = document.getElementById('t-date');
+    if (allTimeDate && singleDate && allTimeDate.value) {
+        singleDate.value = allTimeDate.value;
+    }
+    window.closeTonaseAllTimeModal();
+    window.openTonaseModal('realization');
+};
+
+window.openTonaseAllTimeModal = () => {
+    const modal = window.ensureTonaseAllTimeModal();
+    const singleModal = document.getElementById('tonase-modal');
+    const singleDateEl = document.getElementById('t-date');
+    const allTimeDateEl = document.getElementById('t-alltime-date');
+
+    let targetDate = (singleDateEl && singleDateEl.value) ? singleDateEl.value : window.getLocalDate();
+    if (allTimeDateEl) allTimeDateEl.value = targetDate;
+
+    if (singleModal) singleModal.style.display = 'none';
+    modal.style.display = 'flex';
+    window.loadTonaseAllTimeData();
+};
+
+window.parseTonaseIntNumber = (raw) => {
+    if (raw === null || raw === undefined) return '';
+    const parsed = window.parseTonaseCellNumber(raw);
+    if (parsed === '') return '';
+    const n = Math.round(parsed);
+    return n > 0 ? n : '';
+};
+
+window.calculateTonaseAllTimeTotals = () => {
+    const table = document.getElementById('tonase-alltime-table');
+    if (!table) return;
+
+    const slots = window.TONASE_ALLTIME_SLOTS;
+    const colTotals = {};
+    slots.forEach(s => { colTotals[s.hour] = 0; });
+    let grandTotal = 0;
+    let grandTotalRitase = 0;
+
+    const rows = table.querySelectorAll('tbody tr[data-estate-row]');
+    rows.forEach(tr => {
+        let rowSum = 0;
+        const inputs = tr.querySelectorAll('input.tonase-alltime-input');
+        inputs.forEach(inp => {
+            const val = window.parseTonaseCellNumber(inp.value);
+            const num = val === '' ? 0 : parseFloat(val);
+            const hr = inp.getAttribute('data-hour');
+            rowSum += num;
+            colTotals[hr] = (colTotals[hr] || 0) + num;
+            if (num > 0) inp.classList.add('has-value');
+            else inp.classList.remove('has-value');
+        });
+
+        const ritaseInp = tr.querySelector('input.tonase-alltime-ritase-input');
+        const ritaseVal = ritaseInp ? window.parseTonaseIntNumber(ritaseInp.value) : '';
+        const ritaseNum = ritaseVal === '' ? 0 : parseInt(ritaseVal, 10);
+        grandTotalRitase += ritaseNum;
+        if (ritaseInp) {
+            if (ritaseNum > 0) ritaseInp.classList.add('has-value');
+            else ritaseInp.classList.remove('has-value');
+        }
+
+        grandTotal += rowSum;
+        const rowTotalCell = tr.querySelector('td.col-total');
+        if (rowTotalCell) {
+            rowTotalCell.textContent = rowSum > 0 ? rowSum.toFixed(2) : '-';
+            if (rowSum > 0 && ritaseNum > 0) {
+                rowTotalCell.title = `Rata-rata: ${(rowSum / ritaseNum).toFixed(2)} Ton/Trip (${ritaseNum} Ritase)`;
+            } else {
+                rowTotalCell.title = '';
+            }
+        }
+    });
+
+    slots.forEach(s => {
+        const colTotalEl = table.querySelector(`tfoot td[data-total-hour="${s.hour}"]`);
+        if (colTotalEl) {
+            const v = colTotals[s.hour] || 0;
+            colTotalEl.textContent = v > 0 ? v.toFixed(2) : '-';
+        }
+    });
+
+    const ritaseTotalEl = table.querySelector('tfoot td[data-total-ritase]');
+    if (ritaseTotalEl) {
+        ritaseTotalEl.textContent = grandTotalRitase > 0 ? String(grandTotalRitase) : '-';
+    }
+
+    const grandTotalEl = table.querySelector('tfoot td.col-total');
+    if (grandTotalEl) {
+        grandTotalEl.textContent = grandTotal > 0 ? grandTotal.toFixed(2) : '0.00';
+    }
+
+    const avgBadge = document.getElementById('tonase-alltime-avg-badge');
+    if (avgBadge) {
+        if (grandTotal > 0 && grandTotalRitase > 0) {
+            avgBadge.style.display = 'inline-block';
+            avgBadge.textContent = `Rata-rata: ${(grandTotal / grandTotalRitase).toFixed(2)} Ton/Trip (${grandTotal.toFixed(2)} Ton / ${grandTotalRitase} Rit)`;
+        } else {
+            avgBadge.style.display = 'none';
+            avgBadge.textContent = '';
+        }
+    }
+};
+
+window.handleTonaseAllTimeRitasePaste = (e) => {
+    e.preventDefault();
+    const text = (e.clipboardData || window.clipboardData).getData('text');
+    if (text === null || text === undefined || text === '') return;
+
+    let rawLines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n+$/, '').split('\n');
+    let values = rawLines.map(line => line.split('\t')[0]);
+    if (values.length > 1 && /[a-zA-Z]/.test((values[0] || '').trim())) {
+        values.shift();
+    }
+
+    const table = document.getElementById('tonase-alltime-table');
+    if (!table) return;
+    const ritaseInputs = Array.from(table.querySelectorAll('tbody input.tonase-alltime-ritase-input'));
+    const startIdx = ritaseInputs.indexOf(e.target);
+    if (startIdx === -1) return;
+
+    values.forEach((rawVal, i) => {
+        const idx = startIdx + i;
+        if (idx >= 0 && idx < ritaseInputs.length) {
+            const parsed = window.parseTonaseIntNumber(rawVal);
+            ritaseInputs[idx].value = parsed === '' ? '' : String(parsed);
+        }
+    });
+
+    window.calculateTonaseAllTimeTotals();
+};
+
+window.handleTonaseAllTimePaste = (e) => {
+    e.preventDefault();
+    const text = (e.clipboardData || window.clipboardData).getData('text');
+    if (text === null || text === undefined || text === '') return;
+
+    // Normalize line endings and strip ONLY trailing empty newlines (keep leading tabs!)
+    let rawLines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n+$/, '').split('\n');
+    let matrix = rawLines.map(line => line.split('\t'));
+    if (matrix.length === 0) return;
+
+    // If user accidentally copied the Excel time header row (e.g., "06:00" or "11:00 - 12:00"), skip it
+    const firstRowHasTimeHeader = matrix[0].some(cell => /\d{1,2}:\d{2}/.test(cell) || /^\s*estate\s*$/i.test(cell));
+    if (firstRowHasTimeHeader && matrix.length > 1) {
+        matrix.shift();
+    }
+
+    // If user accidentally copied the Estate name column along with numbers, skip column 0
+    if (matrix.length > 0 && matrix[0].length >= 2) {
+        const col0NonEmpty = matrix.map(r => (r[0] || '').trim()).filter(Boolean);
+        const col0IsTextLabels = col0NonEmpty.length > 0 && col0NonEmpty.every(v => /[a-zA-Z]/.test(v));
+        if (col0IsTextLabels) {
+            matrix = matrix.map(r => r.slice(1));
+        }
+    }
+
+    const target = e.target;
+    const table = document.getElementById('tonase-alltime-table');
+    if (!table) return;
+
+    const estateRows = Array.from(table.querySelectorAll('tbody tr[data-estate-row]'));
+    const startTr = target.closest('tr[data-estate-row]');
+    const startRowIdx = estateRows.indexOf(startTr);
+    if (startRowIdx === -1) return;
+
+    const startRowInputs = Array.from(startTr.querySelectorAll('input.tonase-alltime-input, input.tonase-alltime-ritase-input'));
+    const startColIdx = startRowInputs.indexOf(target);
+    if (startColIdx === -1) return;
+
+    matrix.forEach((rowCells, i) => {
+        const rIdx = startRowIdx + i;
+        if (rIdx < 0 || rIdx >= estateRows.length) return;
+        const rowInputs = Array.from(estateRows[rIdx].querySelectorAll('input.tonase-alltime-input, input.tonase-alltime-ritase-input'));
+
+        rowCells.forEach((rawVal, j) => {
+            const cIdx = startColIdx + j;
+            if (cIdx < 0 || cIdx >= rowInputs.length) return;
+            const inp = rowInputs[cIdx];
+            if (inp.disabled || inp.readOnly) return;
+            if (inp.classList.contains('tonase-alltime-ritase-input')) {
+                const parsedInt = window.parseTonaseIntNumber(rawVal);
+                inp.value = parsedInt === '' ? '' : String(parsedInt);
+            } else {
+                const parsed = window.parseTonaseCellNumber(rawVal);
+                inp.value = parsed === '' ? '' : parsed.toFixed(2);
+            }
+        });
+    });
+
+    window.calculateTonaseAllTimeTotals();
+};
+
+window.handleTonaseAllTimeKeydown = (e) => {
+    const key = e.key;
+    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(key)) return;
+
+    const inp = e.target;
+    const table = document.getElementById('tonase-alltime-table');
+    if (!table) return;
+
+    const estateRows = Array.from(table.querySelectorAll('tbody tr[data-estate-row]'));
+    const curTr = inp.closest('tr[data-estate-row]');
+    const rIdx = estateRows.indexOf(curTr);
+    const curInputs = Array.from(curTr.querySelectorAll('input.tonase-alltime-input, input.tonase-alltime-ritase-input'));
+    const cIdx = curInputs.indexOf(inp);
+
+    let nextR = rIdx;
+    let nextC = cIdx;
+
+    if (key === 'ArrowUp') {
+        nextR = Math.max(0, rIdx - 1);
+    } else if (key === 'ArrowDown' || key === 'Enter') {
+        nextR = Math.min(estateRows.length - 1, rIdx + 1);
+    } else if (key === 'ArrowLeft') {
+        if (inp.selectionStart === 0 && inp.selectionEnd === 0) {
+            nextC = Math.max(0, cIdx - 1);
+        } else return;
+    } else if (key === 'ArrowRight') {
+        if (inp.selectionStart === inp.value.length && inp.selectionEnd === inp.value.length) {
+            nextC = Math.min(curInputs.length - 1, cIdx + 1);
+        } else return;
+    }
+
+    if (nextR !== rIdx || nextC !== cIdx) {
+        e.preventDefault();
+        const targetRowInputs = Array.from(estateRows[nextR].querySelectorAll('input.tonase-alltime-input, input.tonase-alltime-ritase-input'));
+        if (targetRowInputs[nextC]) {
+            targetRowInputs[nextC].focus();
+            targetRowInputs[nextC].select();
+        }
+    }
+};
+
+window.resetTonaseAllTimeInputs = () => {
+    if (!confirm('Yakin ingin mengosongkan / mereset semua realisasi tonase (06:00 - 24:00) dan ritase pada tabel ini menjadi 0?')) return;
+    const table = document.getElementById('tonase-alltime-table');
+    if (!table) return;
+    table.querySelectorAll('input.tonase-alltime-input, input.tonase-alltime-ritase-input').forEach(inp => {
+        if (!inp.disabled && !inp.readOnly) {
+            inp.value = '';
+        }
+    });
+    window.calculateTonaseAllTimeTotals();
+};
+
+window.loadTonaseAllTimeData = async () => {
+    const dateEl = document.getElementById('t-alltime-date');
+    const container = document.getElementById('tonase-alltime-grid-container');
+    if (!dateEl || !container) return;
+
+    const date = dateEl.value;
+    if (!date) {
+        container.innerHTML = '<div style="text-align:center; padding: 30px; color:#64748b;">Pilih Tanggal terlebih dahulu.</div>';
+        return;
+    }
+
+    container.innerHTML = '<div style="text-align:center; padding: 30px;"><i class="fa-solid fa-spinner fa-spin"></i> Memuat data realisasi All Time...</div>';
+
+    try {
+        const mill = window.getTonaseActiveMill();
+        const [masterRes, tonaseRes] = await Promise.all([
+            fetch(`${API_URL}/master/${mill}`),
+            fetch(`${API_URL}/tonase/${mill}/${date}`)
+        ]);
+
+        const masterData = await masterRes.json();
+        const tonaseData = await window.parseTonaseResponse(tonaseRes);
+        window.tonaseAllTimeDataCache = tonaseData;
+
+        const supplyChain = (masterData.supply_chain || [])
+            .filter(s => s.is_ffb !== false)
+            .map(s => s.estate);
+
+        if (supplyChain.length === 0) {
+            container.innerHTML = '<div style="text-align:center; padding: 30px; color:red;">Belum ada supply chain yang diatur untuk Mill ini di Master Data.</div>';
+            return;
+        }
+
+        const slots = window.TONASE_ALLTIME_SLOTS;
+
+        let html = `<table id="tonase-alltime-table"><thead><tr>`;
+        html += `<th class="col-estate">Estate</th>`;
+        slots.forEach(s => {
+            html += `<th title="Jam ${s.hour}">${s.hour}</th>`;
+        });
+        html += `<th class="col-ritase" title="Total Ritase / Trip Harian">Ritase</th>`;
+        html += `<th class="col-total">Total</th></tr></thead><tbody>`;
+
+        supplyChain.forEach(est => {
+            const safeEstAttr = est.replace(/"/g, '&quot;');
+            html += `<tr data-estate-row="${safeEstAttr}">`;
+            html += `<td class="col-estate">${est.toUpperCase()}</td>`;
+            let sumTrip = 0;
+            slots.forEach(s => {
+                const existing = tonaseData.find(t => t.estate === est && t.time_hour === s.hour);
+                let val = '';
+                if (existing) {
+                    if (existing.realized_kg !== null && existing.realized_kg !== undefined) {
+                        const ton = parseFloat(existing.realized_kg) / 1000;
+                        if (!isNaN(ton) && ton > 0) {
+                            val = ton.toFixed(2);
+                        }
+                    }
+                    sumTrip += (parseInt(existing.realized_trip) || 0);
+                }
+                html += `<td class="col-hour"><input type="text" inputmode="decimal" autocomplete="off" class="tonase-alltime-input${val ? ' has-value' : ''}" data-estate="${safeEstAttr}" data-hour="${s.hour}" value="${val}"></td>`;
+            });
+            const tripVal = sumTrip > 0 ? String(sumTrip) : '';
+            html += `<td class="col-ritase"><input type="text" inputmode="numeric" autocomplete="off" class="tonase-alltime-ritase-input${tripVal ? ' has-value' : ''}" data-estate="${safeEstAttr}" value="${tripVal}" placeholder=""></td>`;
+            html += `<td class="col-total">-</td></tr>`;
+        });
+
+        html += `</tbody><tfoot><tr>`;
+        html += `<td class="col-estate">Total</td>`;
+        slots.forEach(s => {
+            html += `<td data-total-hour="${s.hour}">-</td>`;
+        });
+        html += `<td data-total-ritase="1" style="text-align:center;">-</td>`;
+        html += `<td class="col-total">0.00</td></tr></tfoot></table>`;
+
+        container.innerHTML = html;
+
+        const inputs = container.querySelectorAll('input.tonase-alltime-input');
+        inputs.forEach(inp => {
+            inp.addEventListener('input', window.calculateTonaseAllTimeTotals);
+            inp.addEventListener('paste', window.handleTonaseAllTimePaste);
+            inp.addEventListener('keydown', window.handleTonaseAllTimeKeydown);
+            inp.addEventListener('blur', () => {
+                const parsed = window.parseTonaseCellNumber(inp.value);
+                inp.value = parsed === '' ? '' : parsed.toFixed(2);
+                window.calculateTonaseAllTimeTotals();
+            });
+        });
+
+        const ritaseInputs = container.querySelectorAll('input.tonase-alltime-ritase-input');
+        ritaseInputs.forEach(inp => {
+            inp.addEventListener('input', window.calculateTonaseAllTimeTotals);
+            inp.addEventListener('paste', window.handleTonaseAllTimeRitasePaste);
+            inp.addEventListener('keydown', window.handleTonaseAllTimeKeydown);
+            inp.addEventListener('blur', () => {
+                const parsed = window.parseTonaseIntNumber(inp.value);
+                inp.value = parsed === '' ? '' : String(parsed);
+                window.calculateTonaseAllTimeTotals();
+            });
+        });
+
+        window.calculateTonaseAllTimeTotals();
+    } catch (e) {
+        console.error('loadTonaseAllTimeData error:', e);
+        container.innerHTML = '<div style="text-align:center; padding: 30px; color:red;">Gagal memuat data realisasi All Time.</div>';
+    }
+};
+
+window.saveTonaseAllTimeData = async () => {
+    const dateEl = document.getElementById('t-alltime-date');
+    const date = dateEl ? dateEl.value : '';
+    if (!date) {
+        alert('Pilih Tanggal terlebih dahulu.');
+        return;
+    }
+
+    const table = document.getElementById('tonase-alltime-table');
+    if (!table) {
+        alert('Tabel input belum termuat.');
+        return;
+    }
+
+    const mill = window.getTonaseActiveMill();
+    const cache = window.tonaseAllTimeDataCache || [];
+    const slots = window.TONASE_ALLTIME_SLOTS;
+    const rows = Array.from(table.querySelectorAll('tbody tr[data-estate-row]'));
+    const entries = [];
+    let latestHourWithData = null;
+
+    rows.forEach(tr => {
+        const est = tr.getAttribute('data-estate-row');
+        const hourInputs = Array.from(tr.querySelectorAll('input.tonase-alltime-input'));
+        const ritaseInp = tr.querySelector('input.tonase-alltime-ritase-input');
+        const parsedTrip = ritaseInp ? window.parseTonaseIntNumber(ritaseInp.value) : '';
+        const newTotalTrip = parsedTrip === '' ? 0 : parseInt(parsedTrip, 10);
+
+        const hourKgMap = {};
+        let estateLatestHour = null;
+        hourInputs.forEach(inp => {
+            const hour = inp.getAttribute('data-hour');
+            const parsed = window.parseTonaseCellNumber(inp.value);
+            const newKg = parsed === '' ? 0 : Math.round(parsed * 1000);
+            hourKgMap[hour] = newKg;
+            if (newKg > 0) {
+                if (!estateLatestHour || hour > estateLatestHour) estateLatestHour = hour;
+                if (!latestHourWithData || hour > latestHourWithData) latestHourWithData = hour;
+            }
+        });
+
+        let oldTotalTrip = 0;
+        slots.forEach(s => {
+            const existing = cache.find(t => t.estate === est && t.time_hour === s.hour);
+            if (existing) oldTotalTrip += (parseInt(existing.realized_trip) || 0);
+        });
+
+        const tripChanged = (newTotalTrip !== oldTotalTrip);
+        // Save total daily ritase on '06:00' so ACTUAL TRIP (accumulated 06:00..selected hour) always shows it at any selected hour
+        const targetTripHour = '06:00';
+
+        slots.forEach(s => {
+            const hour = s.hour;
+            const existing = cache.find(t => t.estate === est && t.time_hour === hour);
+            const oldKg = existing ? Math.round(parseFloat(existing.realized_kg || 0)) : 0;
+            const oldTrip = existing ? (parseInt(existing.realized_trip) || 0) : 0;
+            const newKg = hourKgMap[hour] || 0;
+            const desiredTrip = tripChanged ? (hour === targetTripHour ? newTotalTrip : 0) : oldTrip;
+
+            if (newKg !== oldKg || desiredTrip !== oldTrip) {
+                entries.push({
+                    time_hour: hour,
+                    estate: est,
+                    realized_kg: newKg,
+                    realized_trip: desiredTrip
+                });
+            }
+        });
+    });
+
+    if (entries.length === 0) {
+        alert('Tidak ada perubahan data untuk disimpan.');
+        return;
+    }
+
+    const slotsSet = new Set(slots.map(s => s.hour));
+    const hasExistingReal = cache.some(t => slotsSet.has(t.time_hour) && (parseFloat(t.realized_kg || 0) > 0 || (parseInt(t.realized_trip) || 0) > 0));
+    if (hasExistingReal) {
+        if (!confirm('Data realisasi untuk tanggal ini sudah pernah diinput sebelumnya. Apakah Anda yakin ingin merevisi / menimpa data yang lama dengan input terbaru?')) {
+            return;
+        }
+    }
+
+    const saveBtn = document.getElementById('btn-save-tonase-alltime');
+    const prevBtnHtml = saveBtn ? saveBtn.innerHTML : '';
+    if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Menyimpan...';
+    }
+
+    try {
+        const res = await fetch(`${API_URL}/tonase/realization`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ date, mill, entries })
+        });
+        const data = await res.json();
+
+        if (data.success) {
+            alert(`Data realisasi All Time berhasil disimpan! (${entries.length} sel diperbarui)`);
+            window.closeTonaseAllTimeModal();
+
+            const monitorDateEl = document.getElementById('monitor-tonase-date');
+            if (monitorDateEl) monitorDateEl.value = date;
+            const monitorHourEl = document.getElementById('monitor-tonase-hour');
+            if (monitorHourEl && latestHourWithData) {
+                monitorHourEl.value = latestHourWithData;
+            }
+
+            if (typeof window.loadTonaseChartData === 'function') window.loadTonaseChartData();
+            if (typeof window.loadPrimeTimeChart === 'function') window.loadPrimeTimeChart();
+        } else {
+            alert('Gagal menyimpan data realisasi.');
+        }
+    } catch (e) {
+        console.error('saveTonaseAllTimeData error:', e);
+        alert('Terjadi kesalahan jaringan saat menyimpan data.');
+    } finally {
+        if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.innerHTML = prevBtnHtml;
+        }
     }
 };
 
