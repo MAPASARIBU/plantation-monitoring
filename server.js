@@ -3343,7 +3343,7 @@ app.post('/api/biogas-plant', async (req, res) => {
         // --- SAFETY VALIDATION (Server-Side Guardrails) ---
         const allowReset = !!body.allow_meter_reset && String(body.remarks || '').trim().length >= 3;
         const safetyErrors = [];
-        const MAX_LIQUID_FLOW = 80;
+        const MAX_LIQUID_FLOW = 200;
         const MAX_GAS_FLOW = 2500;
 
         const meterDefs = [

@@ -9361,7 +9361,7 @@ window.getBiogasPrevMeterBaseline = function(slotOrder, volField) {
 };
 
 window.BIOGAS_SAFETY_LIMITS = {
-    MAX_LIQUID_FLOW: 80,   // m3/h (~80 ton/jam) untuk 5 flowmeter liquid (CT, Reactor 1/2, Recirc 1/2)
+    MAX_LIQUID_FLOW: 200,  // m3/h (~200 ton/jam) untuk 5 flowmeter liquid (CT, Reactor 1/2, Recirc 1/2)
     MAX_GAS_FLOW: 2500,    // m3/h untuk Gas Flow Meter Biogas (normal operasi ~400-1200 m3/h)
     MAX_METHANE: 100,
     WARN_METHANE_MIN: 40,
