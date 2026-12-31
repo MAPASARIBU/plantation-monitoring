@@ -443,6 +443,45 @@ async function initDB() {
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )`);
 
+        // BIOGAS PLANT DAILY REPORT TABLE
+        await pool.query(`CREATE TABLE IF NOT EXISTS biogas_plant_daily (
+            id SERIAL PRIMARY KEY,
+            mill TEXT NOT NULL,
+            date TEXT NOT NULL,
+            shift TEXT DEFAULT '',
+            slot_order INTEGER NOT NULL,
+            time_slot TEXT NOT NULL,
+            ict_flow REAL,
+            ict_total_vol REAL,
+            ir1_flow REAL,
+            ir1_total_vol REAL,
+            ir2_flow REAL,
+            ir2_total_vol REAL,
+            rr1_flow REAL,
+            rr1_total_vol REAL,
+            rr2_flow REAL,
+            rr2_total_vol REAL,
+            gas_flow REAL,
+            gas_total_vol REAL,
+            gas_methane REAL,
+            temp_ct_in REAL,
+            temp_ct_out REAL,
+            temp_pome_in REAL,
+            temp_pome_out REAL,
+            press_pump_1 REAL,
+            press_pump_2 REAL,
+            flare_pilot REAL,
+            flare_temp REAL,
+            flare_stack REAL,
+            remarks TEXT DEFAULT '',
+            operator_name TEXT DEFAULT '',
+            updated_at TEXT DEFAULT '',
+            UNIQUE(mill, date, slot_order)
+        )`);
+        try {
+            await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_biogas_plant_mill_date_slot ON biogas_plant_daily (mill, date, slot_order)`);
+        } catch (e) {}
+
         // Seed Users
         const userCount = await pool.query('SELECT COUNT(*) FROM users');
         if (parseInt(userCount.rows[0].count) === 0) {
@@ -463,6 +502,27 @@ async function initDB() {
             }
         }
         
+        // Auto-seed default Biogas Operator user if not present
+        try {
+            const biogasUserCheck = await pool.query("SELECT id FROM users WHERE LOWER(role) = 'biogas operator' OR LOWER(username) = 'biogas'");
+            if (!biogasUserCheck.rows || biogasUserCheck.rows.length === 0) {
+                try {
+                    await pool.query(
+                        "INSERT INTO users (username, password, role, estate, password_hash, name) VALUES ($1, $2, $3, $4, $5, $1)",
+                        ['BIOGAS', 'biogas123', 'Biogas Operator', 'Dendy Marker Mill', 'biogas123']
+                    );
+                } catch (e) {
+                    await pool.query(
+                        "INSERT INTO users (username, password, role, estate) VALUES ($1, $2, $3, $4)",
+                        ['BIOGAS', 'biogas123', 'Biogas Operator', 'Dendy Marker Mill']
+                    );
+                }
+                console.log('Seeded default Biogas Operator user (BIOGAS).');
+            }
+        } catch (e) {
+            console.warn('Could not auto-seed Biogas Operator user:', e.message);
+        }
+
         // Auto-fix null estates for previously seeded users
         await pool.query("UPDATE users SET estate = 'Semua Estate (Khusus Admin)' WHERE role IN ('Senior Field Manager') AND (estate IS NULL OR estate = '')");
         await pool.query("UPDATE users SET estate = 'Bunga Tanjung Estate' WHERE role NOT IN ('Admin', 'Senior Field Manager') AND (estate IS NULL OR estate = '')");
@@ -531,7 +591,7 @@ async function initDB() {
         const permCount = await pool.query('SELECT count(*) AS count FROM role_permissions');
         if (parseInt(permCount.rows[0].count) > 0) {
             try {
-                await pool.query("UPDATE role_permissions SET can_delete = 1 WHERE LOWER(role) LIKE '%manager%mill%' AND module IN ('ffb_quality', 'processing', 'water', 'tonase', 'vehicle', 'dashboard', 'mill_dashboard')");
+                await pool.query("UPDATE role_permissions SET can_delete = 1 WHERE LOWER(role) LIKE '%manager%mill%' AND module IN ('ffb_quality', 'processing', 'water', 'tonase', 'vehicle', 'dashboard', 'mill_dashboard', 'biogas_plant')");
             } catch (e) {
                 console.warn("Could not auto-update Manager Mill permissions:", e);
             }
@@ -546,7 +606,7 @@ async function initDB() {
 const defaultModulesList = [
     'dashboard', 'vehicle', 'pemupukan', 'upkeep', 'tonase',
     'harvesting', 'processing', 'water', 'ffb_quality', 'mill_dashboard',
-    'haccp', 'master', 'users'
+    'haccp', 'biogas_plant', 'master', 'users'
 ];
 
 const defaultRolePermissionsMap = {
@@ -885,6 +945,45 @@ const defaultRolePermissionsMap = {
         users: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 }
     }
 };
+
+defaultRolePermissionsMap['Biogas Operator'] = {
+    dashboard: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+    vehicle: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+    pemupukan: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+    upkeep: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+    tonase: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+    harvesting: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+    processing: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+    water: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+    ffb_quality: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+    mill_dashboard: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+    haccp: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+    biogas_plant: { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
+    master: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 },
+    users: { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 }
+};
+
+// Populate default biogas_plant permissions for all roles
+const biogasRoleDefaults = {
+    'Admin': { can_view: 1, can_input: 1, can_edit: 1, can_delete: 1 },
+    'Director': { can_view: 1, can_input: 0, can_edit: 0, can_delete: 0 },
+    'Senior Mill Manager': { can_view: 1, can_input: 0, can_edit: 0, can_delete: 0 },
+    'Manager Mill': { can_view: 1, can_input: 1, can_edit: 1, can_delete: 1 },
+    'Supervisor Mill': { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
+    'Office Assistant Mill': { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
+    'Krani Mill': { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
+    'Analis': { can_view: 1, can_input: 0, can_edit: 0, can_delete: 0 },
+    'Grading': { can_view: 1, can_input: 0, can_edit: 0, can_delete: 0 },
+    'Document Control': { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 },
+    'Biogas Operator': { can_view: 1, can_input: 1, can_edit: 1, can_delete: 0 }
+};
+for (const [role, mods] of Object.entries(defaultRolePermissionsMap)) {
+    if (!mods.biogas_plant) {
+        mods.biogas_plant = biogasRoleDefaults[role]
+            ? { ...biogasRoleDefaults[role] }
+            : { can_view: 0, can_input: 0, can_edit: 0, can_delete: 0 };
+    }
+}
 
 const subSheetParentMap = {
     'vehicle_monitor': 'vehicle',
@@ -3071,6 +3170,426 @@ app.delete('/api/haccp/cpo-tank/:id', async (req, res) => {
         await pool.query('DELETE FROM haccp_cpo_tank WHERE id = $1', [id]);
         res.json({ success: true });
     } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+
+// ==========================================
+// BIOGAS PLANT DAILY REPORT API ENDPOINTS
+// ==========================================
+
+async function recalculateBiogasFlowsForDate(mill, date) {
+    if (!mill || !date) return;
+    const curRes = await pool.query(
+        'SELECT * FROM biogas_plant_daily WHERE LOWER(mill) = LOWER($1) AND date = $2 ORDER BY slot_order ASC, id ASC',
+        [mill, date]
+    );
+    const rows = curRes.rows || [];
+    if (rows.length === 0) return;
+
+    // Load previous day's readings (slot_order < 13, e.g. 05.00 = slot 12) for 07.00 (slot 1) continuity
+    let prevDayRows = [];
+    try {
+        const dObj = new Date(date + 'T00:00:00Z');
+        if (!isNaN(dObj.getTime())) {
+            dObj.setUTCDate(dObj.getUTCDate() - 1);
+            const prevDate = dObj.toISOString().split('T')[0];
+            const prevRes = await pool.query(
+                'SELECT * FROM biogas_plant_daily WHERE LOWER(mill) = LOWER($1) AND date = $2 AND slot_order < 13 ORDER BY slot_order ASC, id ASC',
+                [mill, prevDate]
+            );
+            prevDayRows = prevRes.rows || [];
+        }
+    } catch (e) {}
+
+    const meterPairs = [
+        { vol: 'ict_total_vol', flow: 'ict_flow' },
+        { vol: 'ir1_total_vol', flow: 'ir1_flow' },
+        { vol: 'ir2_total_vol', flow: 'ir2_flow' },
+        { vol: 'rr1_total_vol', flow: 'rr1_flow' },
+        { vol: 'rr2_total_vol', flow: 'rr2_flow' },
+        { vol: 'gas_total_vol', flow: 'gas_flow' }
+    ];
+
+    const lastSeen = {};
+    meterPairs.forEach(m => { lastSeen[m.vol] = null; });
+
+    prevDayRows.forEach(r => {
+        const idx = parseInt(r.slot_order, 10) - 12; // slot 12 (05.00 prev day) -> idx 0; today slot 1 (07.00) -> idx 1 (2h diff)
+        meterPairs.forEach(m => {
+            if (r[m.vol] !== null && r[m.vol] !== undefined && !isNaN(parseFloat(r[m.vol]))) {
+                lastSeen[m.vol] = { vol: parseFloat(r[m.vol]), idx };
+            }
+        });
+    });
+
+    for (const r of rows) {
+        const idx = parseInt(r.slot_order, 10);
+        const computedFlows = {};
+        meterPairs.forEach(m => {
+            const raw = r[m.vol];
+            if (raw !== null && raw !== undefined && !isNaN(parseFloat(raw))) {
+                const curVol = parseFloat(raw);
+                const prev = lastSeen[m.vol];
+                if (prev && idx > prev.idx) {
+                    const hoursDiff = (idx - prev.idx) * 2;
+                    const diffVol = curVol - prev.vol;
+                    computedFlows[m.flow] = diffVol >= 0 ? Number((diffVol / hoursDiff).toFixed(2)) : null;
+                } else {
+                    computedFlows[m.flow] = null;
+                }
+                lastSeen[m.vol] = { vol: curVol, idx };
+            } else {
+                computedFlows[m.flow] = null;
+            }
+        });
+
+        await pool.query(
+            `UPDATE biogas_plant_daily
+             SET ict_flow = $1, ir1_flow = $2, ir2_flow = $3, rr1_flow = $4, rr2_flow = $5, gas_flow = $6
+             WHERE id = $7`,
+            [
+                computedFlows.ict_flow,
+                computedFlows.ir1_flow,
+                computedFlows.ir2_flow,
+                computedFlows.rr1_flow,
+                computedFlows.rr2_flow,
+                computedFlows.gas_flow,
+                r.id
+            ]
+        );
+    }
+}
+
+async function recalculateBiogasDateAndNext(mill, date) {
+    await recalculateBiogasFlowsForDate(mill, date);
+    try {
+        const dObj = new Date(date + 'T00:00:00Z');
+        if (!isNaN(dObj.getTime())) {
+            dObj.setUTCDate(dObj.getUTCDate() + 1);
+            const nextDate = dObj.toISOString().split('T')[0];
+            await recalculateBiogasFlowsForDate(mill, nextDate);
+        }
+    } catch (e) {}
+}
+
+app.get('/api/biogas-plant/range/:mill/:startDate/:endDate', async (req, res) => {
+    try {
+        const { mill, startDate, endDate } = req.params;
+        const { shift } = req.query;
+        let query = 'SELECT * FROM biogas_plant_daily WHERE date >= $1 AND date <= $2';
+        const params = [startDate, endDate];
+        let pIdx = 3;
+        if (mill && mill !== 'all' && !mill.toLowerCase().includes('semua')) {
+            query += ` AND LOWER(mill) = LOWER($${pIdx++})`;
+            params.push(mill);
+        }
+        if (shift && shift !== 'all') {
+            query += ` AND LOWER(shift) = LOWER($${pIdx++})`;
+            params.push(shift);
+        }
+        query += ' ORDER BY date ASC, slot_order ASC, id ASC';
+        const result = await pool.query(query, params);
+        res.json(result.rows || []);
+    } catch (err) {
+        console.error('Error in GET /api/biogas-plant/range:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.get('/api/biogas-plant/:mill/:date', async (req, res) => {
+    try {
+        const { mill, date } = req.params;
+        const { shift } = req.query;
+        let query = 'SELECT * FROM biogas_plant_daily WHERE date = $1';
+        const params = [date];
+        let pIdx = 2;
+        if (mill && mill !== 'all' && !mill.toLowerCase().includes('semua')) {
+            query += ` AND LOWER(mill) = LOWER($${pIdx++})`;
+            params.push(mill);
+        }
+        if (shift && shift !== 'all') {
+            query += ` AND LOWER(shift) = LOWER($${pIdx++})`;
+            params.push(shift);
+        }
+        query += ' ORDER BY slot_order ASC, id ASC';
+        const result = await pool.query(query, params);
+        res.json(result.rows || []);
+    } catch (err) {
+        console.error('Error in GET /api/biogas-plant/:mill/:date:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/biogas-plant', async (req, res) => {
+    try {
+        const body = req.body || {};
+        const toNum = (v) => {
+            if (v === '' || v === null || v === undefined) return null;
+            const n = parseFloat(String(v).replace(',', '.'));
+            return isNaN(n) ? null : n;
+        };
+
+        const mill = body.mill || 'Dendy Marker Mill';
+        const date = body.date;
+        const slot_order = parseInt(body.slot_order, 10);
+        const time_slot = body.time_slot || '07.00';
+
+        if (!date || isNaN(slot_order)) {
+            return res.status(400).json({ error: 'Tanggal dan Jam (slot) wajib diisi.' });
+        }
+
+        // --- SAFETY VALIDATION (Server-Side Guardrails) ---
+        const allowReset = !!body.allow_meter_reset && String(body.remarks || '').trim().length >= 3;
+        const safetyErrors = [];
+        const MAX_LIQUID_FLOW = 80;
+        const MAX_GAS_FLOW = 2500;
+
+        const meterDefs = [
+            { field: 'ict_total_vol', label: 'Inlet Cooling Tower', maxFlow: MAX_LIQUID_FLOW },
+            { field: 'ir1_total_vol', label: 'Inlet Reactor 1', maxFlow: MAX_LIQUID_FLOW },
+            { field: 'ir2_total_vol', label: 'Inlet Reactor 2', maxFlow: MAX_LIQUID_FLOW },
+            { field: 'rr1_total_vol', label: 'Recirculation Reactor 1', maxFlow: MAX_LIQUID_FLOW },
+            { field: 'rr2_total_vol', label: 'Recirculation Reactor 2', maxFlow: MAX_LIQUID_FLOW },
+            { field: 'gas_total_vol', label: 'Gas Flow Meter Biogas', maxFlow: MAX_GAS_FLOW }
+        ];
+
+        const nonNegativeChecks = [
+            ['ict_total_vol', 'Total Vol Inlet Cooling Tower'],
+            ['ir1_total_vol', 'Total Vol Inlet Reactor 1'],
+            ['ir2_total_vol', 'Total Vol Inlet Reactor 2'],
+            ['rr1_total_vol', 'Total Vol Recirculation Reactor 1'],
+            ['rr2_total_vol', 'Total Vol Recirculation Reactor 2'],
+            ['gas_total_vol', 'Total Vol Gas Biogas'],
+            ['gas_methane', 'Methane (%)'],
+            ['temp_ct_in', 'Temp Cooling Tower In'],
+            ['temp_ct_out', 'Temp Cooling Tower Out'],
+            ['temp_pome_in', 'Temp Air POME In'],
+            ['temp_pome_out', 'Temp Air POME Out'],
+            ['press_pump_1', 'Tekanan Pompa Bar (I)'],
+            ['press_pump_2', 'Tekanan Pompa Bar (II)'],
+            ['flare_pilot', 'Temp Enclosed Flare Pilot'],
+            ['flare_temp', 'Temp Enclosed Flare Flare'],
+            ['flare_stack', 'Temp Enclosed Flare Stack']
+        ];
+        nonNegativeChecks.forEach(([k, label]) => {
+            const v = toNum(body[k]);
+            if (v !== null && v < 0) safetyErrors.push(`${label} tidak boleh bernilai negatif (${v}).`);
+        });
+
+        const vMethane = toNum(body.gas_methane);
+        if (vMethane !== null && vMethane > 100) safetyErrors.push(`Methane (${vMethane}%) tidak boleh melebihi 100%.`);
+        [['temp_ct_in', 'Temp CT In'], ['temp_ct_out', 'Temp CT Out'], ['temp_pome_in', 'Temp POME In'], ['temp_pome_out', 'Temp POME Out']].forEach(([k, lbl]) => {
+            const v = toNum(body[k]);
+            if (v !== null && v > 120) safetyErrors.push(`${lbl} (${v}°C) melebihi batas wajar 120°C.`);
+        });
+        [['press_pump_1', 'Tekanan Pompa Bar (I)'], ['press_pump_2', 'Tekanan Pompa Bar (II)']].forEach(([k, lbl]) => {
+            const v = toNum(body[k]);
+            if (v !== null && v > 15) safetyErrors.push(`${lbl} (${v} Bar) melebihi batas aman 15 Bar.`);
+        });
+        [['flare_pilot', 'Flare Pilot'], ['flare_temp', 'Flare'], ['flare_stack', 'Flare Stack']].forEach(([k, lbl]) => {
+            const v = toNum(body[k]);
+            if (v !== null && v > 1500) safetyErrors.push(`Temp ${lbl} (${v}°C) melebihi batas maksimum 1500°C.`);
+        });
+
+        // Fetch same-day & previous-day rows to validate Total Vol monotonic order & Flow max limit
+        const curDayRes = await pool.query(
+            'SELECT * FROM biogas_plant_daily WHERE LOWER(mill) = LOWER($1) AND date = $2 ORDER BY slot_order ASC',
+            [mill, date]
+        );
+        const curDayRows = curDayRes.rows || [];
+        let prevDayRows = [];
+        try {
+            const dObj = new Date(date + 'T00:00:00Z');
+            if (!isNaN(dObj.getTime())) {
+                dObj.setUTCDate(dObj.getUTCDate() - 1);
+                const prevDate = dObj.toISOString().split('T')[0];
+                const prevRes = await pool.query(
+                    'SELECT * FROM biogas_plant_daily WHERE LOWER(mill) = LOWER($1) AND date = $2 AND slot_order < 13 ORDER BY slot_order ASC',
+                    [mill, prevDate]
+                );
+                prevDayRows = prevRes.rows || [];
+            }
+        } catch (e) {}
+
+        meterDefs.forEach(m => {
+            const curVal = toNum(body[m.field]);
+            if (curVal === null) return;
+
+            // Find closest previous reading
+            let prev = null;
+            curDayRows.filter(r => parseInt(r.slot_order, 10) < slot_order).forEach(r => {
+                if (r[m.field] !== null && r[m.field] !== undefined && !isNaN(parseFloat(r[m.field]))) {
+                    prev = { vol: parseFloat(r[m.field]), idx: parseInt(r.slot_order, 10), label: r.time_slot };
+                }
+            });
+            if (!prev) {
+                prevDayRows.forEach(r => {
+                    if (r[m.field] !== null && r[m.field] !== undefined && !isNaN(parseFloat(r[m.field]))) {
+                        prev = { vol: parseFloat(r[m.field]), idx: parseInt(r.slot_order, 10) - 12, label: `Kemarin ${r.time_slot}` };
+                    }
+                });
+            }
+
+            if (prev) {
+                const hoursDiff = (slot_order - prev.idx) * 2;
+                const diffVol = curVal - prev.vol;
+                if (diffVol < 0 && !allowReset) {
+                    safetyErrors.push(`${m.label}: Total Vol (${curVal}) lebih rendah dari pembacaan sebelumnya (${prev.label}: ${prev.vol} m³).`);
+                } else if (diffVol >= 0 && hoursDiff > 0) {
+                    const flow = Number((diffVol / hoursDiff).toFixed(2));
+                    if (flow > m.maxFlow) {
+                        safetyErrors.push(`${m.label}: Flow otomatis ${flow} m³/h melebihi batas maksimum ${m.maxFlow} m³/h.`);
+                    }
+                }
+            }
+
+            // Find closest next reading on same day (if editing an earlier slot)
+            const nextRow = curDayRows.find(r => parseInt(r.slot_order, 10) > slot_order && r[m.field] !== null && r[m.field] !== undefined && !isNaN(parseFloat(r[m.field])));
+            if (nextRow) {
+                const nextVol = parseFloat(nextRow[m.field]);
+                const hoursDiffNext = (parseInt(nextRow.slot_order, 10) - slot_order) * 2;
+                const diffNext = nextVol - curVal;
+                if (diffNext < 0 && !allowReset) {
+                    safetyErrors.push(`${m.label}: Total Vol (${curVal}) lebih tinggi dari pembacaan sesudahnya (${nextRow.time_slot}: ${nextVol} m³).`);
+                } else if (diffNext >= 0 && hoursDiffNext > 0) {
+                    const nextFlow = Number((diffNext / hoursDiffNext).toFixed(2));
+                    if (nextFlow > m.maxFlow) {
+                        safetyErrors.push(`${m.label}: Mengubah nilai ini membuat Flow jam ${nextRow.time_slot} menjadi ${nextFlow} m³/h (melebihi batas ${m.maxFlow} m³/h).`);
+                    }
+                }
+            }
+        });
+
+        if (safetyErrors.length > 0) {
+            return res.status(400).json({
+                success: false,
+                error: 'Validasi Safety Gagal:\n- ' + safetyErrors.join('\n- '),
+                safetyErrors
+            });
+        }
+
+        const params = [
+            mill,
+            date,
+            body.shift || '',
+            slot_order,
+            time_slot,
+            toNum(body.ict_flow),
+            toNum(body.ict_total_vol),
+            toNum(body.ir1_flow),
+            toNum(body.ir1_total_vol),
+            toNum(body.ir2_flow),
+            toNum(body.ir2_total_vol),
+            toNum(body.rr1_flow),
+            toNum(body.rr1_total_vol),
+            toNum(body.rr2_flow),
+            toNum(body.rr2_total_vol),
+            toNum(body.gas_flow),
+            toNum(body.gas_total_vol),
+            toNum(body.gas_methane),
+            toNum(body.temp_ct_in),
+            toNum(body.temp_ct_out),
+            toNum(body.temp_pome_in),
+            toNum(body.temp_pome_out),
+            toNum(body.press_pump_1),
+            toNum(body.press_pump_2),
+            toNum(body.flare_pilot),
+            toNum(body.flare_temp),
+            toNum(body.flare_stack),
+            body.remarks || '',
+            body.operator_name || '',
+            new Date().toISOString()
+        ];
+
+        const result = await pool.query(`
+            INSERT INTO biogas_plant_daily (
+                mill, date, shift, slot_order, time_slot,
+                ict_flow, ict_total_vol,
+                ir1_flow, ir1_total_vol,
+                ir2_flow, ir2_total_vol,
+                rr1_flow, rr1_total_vol,
+                rr2_flow, rr2_total_vol,
+                gas_flow, gas_total_vol, gas_methane,
+                temp_ct_in, temp_ct_out,
+                temp_pome_in, temp_pome_out,
+                press_pump_1, press_pump_2,
+                flare_pilot, flare_temp, flare_stack,
+                remarks, operator_name, updated_at
+            ) VALUES (
+                $1,$2,$3,$4,$5,
+                $6,$7,
+                $8,$9,
+                $10,$11,
+                $12,$13,
+                $14,$15,
+                $16,$17,$18,
+                $19,$20,
+                $21,$22,
+                $23,$24,
+                $25,$26,$27,
+                $28,$29,$30
+            )
+            ON CONFLICT (mill, date, slot_order) DO UPDATE SET
+                shift = EXCLUDED.shift,
+                time_slot = EXCLUDED.time_slot,
+                ict_flow = EXCLUDED.ict_flow,
+                ict_total_vol = EXCLUDED.ict_total_vol,
+                ir1_flow = EXCLUDED.ir1_flow,
+                ir1_total_vol = EXCLUDED.ir1_total_vol,
+                ir2_flow = EXCLUDED.ir2_flow,
+                ir2_total_vol = EXCLUDED.ir2_total_vol,
+                rr1_flow = EXCLUDED.rr1_flow,
+                rr1_total_vol = EXCLUDED.rr1_total_vol,
+                rr2_flow = EXCLUDED.rr2_flow,
+                rr2_total_vol = EXCLUDED.rr2_total_vol,
+                gas_flow = EXCLUDED.gas_flow,
+                gas_total_vol = EXCLUDED.gas_total_vol,
+                gas_methane = EXCLUDED.gas_methane,
+                temp_ct_in = EXCLUDED.temp_ct_in,
+                temp_ct_out = EXCLUDED.temp_ct_out,
+                temp_pome_in = EXCLUDED.temp_pome_in,
+                temp_pome_out = EXCLUDED.temp_pome_out,
+                press_pump_1 = EXCLUDED.press_pump_1,
+                press_pump_2 = EXCLUDED.press_pump_2,
+                flare_pilot = EXCLUDED.flare_pilot,
+                flare_temp = EXCLUDED.flare_temp,
+                flare_stack = EXCLUDED.flare_stack,
+                remarks = EXCLUDED.remarks,
+                operator_name = EXCLUDED.operator_name,
+                updated_at = EXCLUDED.updated_at
+            RETURNING *
+        `, params);
+
+        // Auto-recalculate hourly Flow (m3/h) from Total Vol differences for this date & next day
+        await recalculateBiogasDateAndNext(mill, date);
+
+        const refreshed = await pool.query(
+            'SELECT * FROM biogas_plant_daily WHERE LOWER(mill) = LOWER($1) AND date = $2 AND slot_order = $3',
+            [mill, date, slot_order]
+        );
+        const savedRow = (refreshed.rows && refreshed.rows.length > 0)
+            ? refreshed.rows[0]
+            : ((result.rows && result.rows.length > 0) ? result.rows[0] : body);
+        res.json({ success: true, data: savedRow });
+    } catch (err) {
+        console.error('Error in POST /api/biogas-plant:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.delete('/api/biogas-plant/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const existing = await pool.query('SELECT mill, date FROM biogas_plant_daily WHERE id = $1', [id]);
+        await pool.query('DELETE FROM biogas_plant_daily WHERE id = $1', [id]);
+        if (existing.rows && existing.rows.length > 0) {
+            await recalculateBiogasDateAndNext(existing.rows[0].mill, existing.rows[0].date);
+        }
+        res.json({ success: true });
+    } catch (err) {
+        console.error('Error in DELETE /api/biogas-plant/:id:', err);
         res.status(500).json({ error: err.message });
     }
 });

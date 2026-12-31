@@ -174,7 +174,7 @@ const loadUsers = async () => {
                     'office head assistant', 'manager', 'manager mill', 'supervisor mill', 
                     'askep', 'assistant', 'office assistant (oaa)', 'office assistant mill', 
                     'mandor', 'krani divisi', 'krani mill', 'grading', 'analis', 'supir', 
-                    'security', 'security mill', 'boiler operator', 'document control'
+                    'security', 'security mill', 'boiler operator', 'document control', 'biogas operator'
                 ];
                 db.users = allUsers.filter(u => u.role && pmRoles.includes(u.role.trim().toLowerCase()));
                 if (document.getElementById('tbody-users')) renderUsersTable();
@@ -244,11 +244,11 @@ const checkAuth = () => {
                 navigate('vehicle');
             } else if ((currentUser.role && currentUser.role.toLowerCase() === 'admin')) {
                 navigate('users');
-            } else if (currentUser.role === 'Boiler Operator' || currentUser.role === 'Document Control') {
+            } else if (currentUser.role === 'Boiler Operator' || currentUser.role === 'Document Control' || currentUser.role === 'Biogas Operator') {
                 if (window.hasPermission && window.hasPermission('dashboard', 'view')) {
                     navigate('dashboard');
                 } else {
-                    const firstAllowed = ['processing', 'water', 'ffb_quality', 'haccp', 'dashboard', 'vehicle', 'tonase', 'mill_dashboard', 'pemupukan', 'upkeep', 'harvesting'].find(m => !window.hasPermission || window.hasPermission(m, 'view')) || 'processing';
+                    const firstAllowed = ['biogas_plant', 'processing', 'water', 'ffb_quality', 'haccp', 'dashboard', 'vehicle', 'tonase', 'mill_dashboard', 'pemupukan', 'upkeep', 'harvesting'].find(m => !window.hasPermission || window.hasPermission(m, 'view')) || 'processing';
                     navigate(firstAllowed);
                 }
             } else {
@@ -374,6 +374,10 @@ window.changeActiveEstate = (estate) => {
             if (typeof window.renderWaterView === 'function') window.renderWaterView();
         } else if (currentViewId === 'ffb_quality') {
             if (typeof window.renderFFBQualityView === 'function') window.renderFFBQualityView();
+        } else if (currentViewId === 'haccp') {
+            if (typeof window.renderHACCPView === 'function') window.renderHACCPView();
+        } else if (currentViewId === 'biogas_plant') {
+            if (typeof window.renderBiogasPlantView === 'function') window.renderBiogasPlantView();
         } else if (currentViewId === 'tonase') {
             if (typeof window.loadTonaseData === 'function') window.loadTonaseData();
         } else if (currentViewId === 'master') {
@@ -533,6 +537,13 @@ function defaultHasPermissionFallback(role, module, action) {
     }
     if (module === 'users') return false;
 
+    if (cleanRole === 'biogas operator') {
+        if (module === 'biogas_plant') {
+            return action !== 'delete';
+        }
+        return false;
+    }
+
     if (cleanRole === 'boiler operator') {
         if (module === 'processing' || module === 'processing_smoke_density') {
             return action !== 'delete';
@@ -547,7 +558,7 @@ function defaultHasPermissionFallback(role, module, action) {
 
     if (cleanRole === 'document control') {
         const parentMod = window.subSheetParentMap[module] || module;
-        if (['processing', 'water', 'ffb_quality', 'haccp'].includes(parentMod)) {
+        if (['processing', 'water', 'ffb_quality', 'haccp', 'biogas_plant'].includes(parentMod)) {
             return action !== 'delete';
         }
         return false;
@@ -557,7 +568,7 @@ function defaultHasPermissionFallback(role, module, action) {
     
     // Manager Mill has full access including delete for mill modules
     if (cleanRole.includes('manager mill') || cleanRole === 'manager mill' || cleanRole === 'managermill') {
-        if (['ffb_quality', 'processing', 'water', 'tonase', 'vehicle', 'mill_dashboard', 'dashboard', 'haccp'].includes(effectiveModule)) {
+        if (['ffb_quality', 'processing', 'water', 'tonase', 'vehicle', 'mill_dashboard', 'dashboard', 'haccp', 'biogas_plant'].includes(effectiveModule)) {
             return true;
         }
     }
@@ -591,7 +602,7 @@ const applyRBAC = () => {
     // Default hiding all
     navItems.forEach(item => item.style.display = 'none');
     
-    const allModules = ['dashboard', 'vehicle', 'pemupukan', 'upkeep', 'tonase', 'harvesting', 'processing', 'water', 'ffb_quality', 'mill_dashboard', 'haccp', 'master', 'users'];
+    const allModules = ['dashboard', 'vehicle', 'pemupukan', 'upkeep', 'tonase', 'harvesting', 'processing', 'water', 'ffb_quality', 'mill_dashboard', 'haccp', 'biogas_plant', 'master', 'users'];
     allModules.forEach(mod => {
         if (window.hasPermission(mod, 'view')) {
             const el = document.querySelector(`.nav-item[data-view="${mod}"]`);
@@ -3015,6 +3026,7 @@ Object.assign(views, {
                                     <option>Security Mill</option>
                                     <option>Boiler Operator</option>
                                     <option>Document Control</option>
+                                    <option>Biogas Operator</option>
                                 </select>
                             </div>
                             <div class="form-group">
@@ -5947,6 +5959,7 @@ window.promptEditUser = async (id) => {
                         <option value="Security Mill" ${user.role === 'Security Mill' ? 'selected' : ''}>Security Mill</option>
                         <option value="Boiler Operator" ${user.role === 'Boiler Operator' ? 'selected' : ''}>Boiler Operator</option>
                         <option value="Document Control" ${user.role === 'Document Control' ? 'selected' : ''}>Document Control</option>
+                        <option value="Biogas Operator" ${user.role === 'Biogas Operator' ? 'selected' : ''}>Biogas Operator</option>
                     </select>
                 </div>
                 <div class="form-group">
@@ -8093,7 +8106,8 @@ const navigate = (viewId) => {
         processing: 'Processing Monitoring',
         water: 'Water Analysis',
         ffb_quality: 'FFB Quality',
-        haccp: 'HACCP Document'
+        haccp: 'HACCP Document',
+        biogas_plant: 'Biogas Plant'
     };
     const baseTitle = titles[viewId] || 'Dashboard';
     title.innerText = currentUser && currentUser.estate && currentUser.estate !== 'Semua Estate (Khusus Admin)'
@@ -8179,6 +8193,7 @@ const navigate = (viewId) => {
     if(viewId === 'water') { if(window.renderWaterView) window.renderWaterView(); }
     if(viewId === 'ffb_quality') { if(window.renderFFBQualityView) window.renderFFBQualityView(); }
     if(viewId === 'haccp') { if(window.renderHACCPView) window.renderHACCPView(); }
+    if(viewId === 'biogas_plant') { if(window.renderBiogasPlantView) window.renderBiogasPlantView(); }
     
     
     if(viewId === 'master') {
@@ -8468,6 +8483,7 @@ const moduleMeta = [
     { id: 'haccp', name: 'HACCP Document (Personal Hygiene & CPO Tank)', icon: 'fa-file-shield', category: 'Mill' },
     { id: 'haccp_hygiene', name: 'Sub-Sheet: 1. Personal Hygiene (Tamu)', icon: 'fa-hands-bubbles', category: 'Mill', isSubSheet: true, parentId: 'haccp' },
     { id: 'haccp_cpo_tank', name: 'Sub-Sheet: 2. Pemeriksaan Tanki CPO', icon: 'fa-oil-well', category: 'Mill', isSubSheet: true, parentId: 'haccp' },
+    { id: 'biogas_plant', name: 'Biogas Plant (Laporan Harian & Enclosed Flare)', icon: 'fa-fire-flame-curved', category: 'Mill' },
     { id: 'master', name: 'Master Data (Divisi, Blok, Truk, Pupuk, SC)', icon: 'fa-database', category: 'General' },
     { id: 'users', name: 'User Management (Admin)', icon: 'fa-users-gear', category: 'General' }
 ];
@@ -8494,7 +8510,8 @@ const allSystemRoles = [
     'Security',
     'Security Mill',
     'Boiler Operator',
-    'Document Control'
+    'Document Control',
+    'Biogas Operator'
 ];
 
 window.populateRoleFilterDropdown = () => {
@@ -8571,7 +8588,7 @@ window.renderPermissionsMatrixTable = () => {
 
             const isSub = !!mod.isSubSheet;
             const bgRow = isSub ? '#f8fafc' : '#ffffff';
-            const roleBadgeColor = role.includes('Admin') ? '#ef4444' : (role.includes('Director') ? '#8b5cf6' : (role.includes('Manager') ? '#0284c7' : (role.includes('Assistant') ? '#10b981' : (role === 'Boiler Operator' ? '#ea580c' : (role === 'Document Control' ? '#0d9488' : '#64748b')))));
+            const roleBadgeColor = role.includes('Admin') ? '#ef4444' : (role.includes('Director') ? '#8b5cf6' : (role.includes('Manager') ? '#0284c7' : (role.includes('Assistant') ? '#10b981' : (role === 'Boiler Operator' ? '#ea580c' : (role === 'Document Control' ? '#0d9488' : (role === 'Biogas Operator' ? '#16a34a' : '#64748b'))))));
 
             const modCellContent = isSub
                 ? `<div style="display:flex; align-items:center; gap:8px; padding-left:24px;">

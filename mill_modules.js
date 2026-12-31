@@ -7714,3 +7714,2718 @@ window.printHaccpElement = function(elementId, title) {
 
 
 
+
+
+// =========================================================================
+// 5. BIOGAS PLANT MODULE (LAPORAN HARIAN BIOGAS PLANT + ENCLOSED FLARE)
+// =========================================================================
+
+window.BIOGAS_TIME_SLOTS = [
+    { order: 1, key: '07.00', display: '07.00', shiftHint: 'Shift 1' },
+    { order: 2, key: '09.00', display: '09.00', shiftHint: 'Shift 1' },
+    { order: 3, key: '11.00', display: '11.00', shiftHint: 'Shift 1' },
+    { order: 4, key: '13.00', display: '13.00', shiftHint: 'Shift 1' },
+    { order: 5, key: '15.00', display: '15.00', shiftHint: 'Shift 1' },
+    { order: 6, key: '17.00', display: '17.00', shiftHint: 'Shift 2' },
+    { order: 7, key: '19.00', display: '19.00', shiftHint: 'Shift 2' },
+    { order: 8, key: '21.00', display: '21.00', shiftHint: 'Shift 2' },
+    { order: 9, key: '23.00', display: '23.00', shiftHint: 'Shift 2' },
+    { order: 10, key: '01.00', display: '01.00', shiftHint: 'Shift 3' },
+    { order: 11, key: '03.00', display: '03.00', shiftHint: 'Shift 3' },
+    { order: 12, key: '05.00', display: '05.00', shiftHint: 'Shift 3' },
+    { order: 13, key: '07.00 (Akhir)', display: '07.00', shiftHint: 'Shift 3' }
+];
+
+window.biogasPlantData = [];
+window.biogasModalDateRows = [];
+window.biogasModalPrevDayRows = [];
+window.biogasFlareChart = null;
+window.biogasGasFlowChart = null;
+window.BIOGAS_GAS_CAPACITY_100 = 1400;
+window.biogasExportCache = { rows: [], startDate: '', endDate: '', shift: 'all', mill: '' };
+
+window.getBiogasActiveMill = function() {
+    const millSel = document.getElementById('bg-mill-select');
+    if (millSel && millSel.value) return millSel.value;
+    const est = window.currentUser ? window.currentUser.estate : '';
+    if (est && est.toLowerCase().includes('mill')) return est;
+    return 'Dendy Marker Mill';
+};
+
+window.getBiogasMillFormalTitle = function(millName) {
+    const m = (millName || 'Dendy Marker Mill').trim();
+    if (m.toLowerCase().includes('dendy marker')) {
+        return 'PT. DENDYMARKER INDAH LESTARI PALM OIL MILL';
+    }
+    return m.toUpperCase() + (m.toLowerCase().includes('mill') ? '' : ' PALM OIL MILL');
+};
+
+window.formatBiogasDateIndo = function(dateStr) {
+    if (!dateStr) return '-';
+    const parts = String(dateStr).split('-');
+    if (parts.length !== 3) return dateStr;
+    const months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    const mIdx = parseInt(parts[1], 10) - 1;
+    return `${parseInt(parts[2], 10)} ${months[mIdx] || parts[1]} ${parts[0]}`;
+};
+
+window.fmtBiogasNum = function(val, maxDec = 3) {
+    if (val === null || val === undefined || val === '') return '-';
+    const n = parseFloat(val);
+    if (isNaN(n)) return '-';
+    const fixed = Number(n.toFixed(maxDec));
+    return fixed.toString();
+};
+
+window.views.biogas_plant = `
+<style>
+    .bg-header-card {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        flex-wrap: wrap;
+        background: #ffffff;
+        padding: 14px 18px;
+        border-radius: 12px;
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+        border: 1px solid #e2e8f0;
+        margin-bottom: 16px;
+    }
+    .bg-kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 14px;
+        margin-bottom: 18px;
+    }
+    .bg-kpi-card {
+        background: #ffffff;
+        border-radius: 12px;
+        padding: 14px 16px;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+    .bg-kpi-icon {
+        width: 44px;
+        height: 44px;
+        border-radius: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.2rem;
+        flex-shrink: 0;
+    }
+    .bg-kpi-label {
+        font-size: 0.76rem;
+        font-weight: 600;
+        color: #64748b;
+        text-transform: uppercase;
+        letter-spacing: 0.02em;
+    }
+    .bg-kpi-value {
+        font-size: 1.15rem;
+        font-weight: 800;
+        color: #0f172a;
+        margin-top: 2px;
+    }
+    .bg-kpi-sub {
+        font-size: 0.75rem;
+        color: #475569;
+        margin-top: 2px;
+    }
+    .bg-table-wrap {
+        width: 100%;
+        overflow-x: auto;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        background: #ffffff;
+    }
+    .bg-report-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.76rem;
+        min-width: 1750px;
+    }
+    .bg-report-table th, .bg-report-table td {
+        border: 1px solid #cbd5e1;
+        padding: 5px 6px;
+        text-align: center;
+        white-space: nowrap;
+    }
+    .bg-report-table thead tr:first-child th {
+        background: #14532d;
+        color: #ffffff;
+        font-weight: 700;
+        font-size: 0.72rem;
+        line-height: 1.25;
+        white-space: normal;
+        vertical-align: middle;
+        padding: 7px 6px;
+    }
+    .bg-report-table thead tr:nth-child(2) th {
+        background: #f0fdf4;
+        color: #14532d;
+        font-weight: 700;
+        font-size: 0.71rem;
+        padding: 5px 6px;
+    }
+    .bg-report-table tbody tr {
+        transition: background 0.15s ease;
+    }
+    .bg-report-table tbody tr.bg-clickable-row:hover {
+        background: #ecfdf5 !important;
+        cursor: pointer;
+    }
+    .bg-report-table tbody tr:nth-child(even) {
+        background: #f8fafc;
+    }
+    .bg-report-table td.bg-sticky-col, .bg-report-table th.bg-sticky-col {
+        position: sticky;
+        left: 0;
+        z-index: 2;
+    }
+    .bg-report-table tbody td.bg-sticky-col {
+        background: #f1f5f9;
+        font-weight: 700;
+        color: #0f172a;
+    }
+    .bg-report-table tfoot tr td {
+        font-weight: 700;
+        background: #f1f5f9;
+        color: #0f172a;
+        border-top: 1.5px solid #94a3b8;
+    }
+    .bg-report-table tfoot tr.bg-row-total td {
+        background: #dcfce7;
+        color: #14532d;
+    }
+    .bg-flare-th {
+        background: #9a3412 !important;
+        color: #ffffff !important;
+    }
+    .bg-flare-subth {
+        background: #fff7ed !important;
+        color: #9a3412 !important;
+    }
+    .bg-gas-th {
+        background: #0369a1 !important;
+        color: #ffffff !important;
+    }
+    .bg-gas-subth {
+        background: #e0f2fe !important;
+        color: #0369a1 !important;
+    }
+    .bg-modal-section {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 12px 14px;
+        margin-bottom: 12px;
+    }
+    .bg-modal-section-title {
+        font-size: 0.84rem;
+        font-weight: 700;
+        color: #0f172a;
+        margin-bottom: 10px;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        border-bottom: 1px solid #e2e8f0;
+        padding-bottom: 6px;
+    }
+    .bg-form-grid-3 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+        gap: 10px;
+    }
+    .bg-form-grid-2 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 10px;
+    }
+    .bg-sub-box {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 10px;
+    }
+    .bg-sub-box-title {
+        font-size: 0.75rem;
+        font-weight: 700;
+        color: #166534;
+        margin-bottom: 8px;
+        text-transform: uppercase;
+    }
+    .bg-input-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+    }
+    .bg-input-group label {
+        display: block;
+        font-size: 0.73rem;
+        font-weight: 600;
+        color: #475569;
+        margin-bottom: 3px;
+    }
+    .bg-input-group input, .bg-input-group select, .bg-input-group textarea {
+        width: 100%;
+        padding: 6px 8px;
+        font-size: 0.85rem;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .bg-input-error {
+        border: 2px solid #dc2626 !important;
+        background: #fef2f2 !important;
+        color: #991b1b !important;
+    }
+    .bg-input-warn {
+        border: 2px solid #d97706 !important;
+        background: #fffbeb !important;
+        color: #92400e !important;
+    }
+    .bg-safety-box {
+        border-radius: 10px;
+        padding: 10px 14px;
+        margin-bottom: 12px;
+        font-size: 0.81rem;
+        line-height: 1.45;
+    }
+    .bg-safety-error {
+        background: #fef2f2;
+        border: 1.5px solid #ef4444;
+        color: #991b1b;
+    }
+    .bg-safety-warn {
+        background: #fffbeb;
+        border: 1.5px solid #f59e0b;
+        color: #92400e;
+    }
+    .bg-safety-ok {
+        background: #f0fdf4;
+        border: 1px solid #86efac;
+        color: #166534;
+    }
+    .bg-flare-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.82rem;
+    }
+    .bg-flare-table th, .bg-flare-table td {
+        border: 1px solid #e2e8f0;
+        padding: 7px 10px;
+        text-align: center;
+    }
+    .bg-flare-table thead th {
+        background: #fff7ed;
+        color: #9a3412;
+        font-weight: 700;
+    }
+    .bg-flare-table tfoot td {
+        background: #f8fafc;
+        font-weight: 700;
+    }
+</style>
+
+<!-- Header Controls -->
+<div class="bg-header-card">
+    <div id="bg-mill-select-wrap" style="display: none; align-items: center; gap: 6px;">
+        <label style="font-weight: 600; font-size: 0.84rem; color: #334155; margin: 0;"><i class="fa-solid fa-industry" style="color: var(--primary-color);"></i> Mill:</label>
+        <select id="bg-mill-select" class="form-control" style="width: auto; padding: 6px 10px; font-weight: 600;" onchange="loadBiogasPlantData()">
+            <option value="Dendy Marker Mill">Dendy Marker Mill</option>
+            <option value="Bunga Tanjung Mill">Bunga Tanjung Mill</option>
+            <option value="Muko Muko Mill">Muko Muko Mill</option>
+            <option value="Agro Muara Rupit Mill">Agro Muara Rupit Mill</option>
+            <option value="Agro Kati Lama Mill">Agro Kati Lama Mill</option>
+        </select>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <label style="font-weight: 600; font-size: 0.84rem; color: #334155; margin: 0;"><i class="fa-regular fa-calendar" style="color: var(--primary-color);"></i> Tanggal:</label>
+        <input type="date" id="bg-date" class="form-control" style="width: auto; padding: 6px 10px; font-weight: 600;" onchange="loadBiogasPlantData()">
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <label style="font-weight: 600; font-size: 0.84rem; color: #334155; margin: 0;"><i class="fa-solid fa-clock" style="color: var(--primary-color);"></i> Shift:</label>
+        <select id="bg-shift-filter" class="form-control" style="width: auto; padding: 6px 10px; font-weight: 600;" onchange="loadBiogasPlantData()">
+            <option value="all">Semua Shift (24 Jam)</option>
+            <option value="Shift 1">Shift 1 (07.00 - 15.00)</option>
+            <option value="Shift 2">Shift 2 (15.00 - 23.00)</option>
+            <option value="Shift 3">Shift 3 (23.00 - 07.00)</option>
+        </select>
+    </div>
+
+    <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-left: auto;">
+        <button class="btn btn-primary" onclick="loadBiogasPlantData()"><i class="fa-solid fa-rotate"></i> Tampilkan</button>
+        <button class="btn btn-info" onclick="resetBiogasToday()" title="Tampilkan Laporan Hari Ini"><i class="fa-solid fa-calendar-day"></i> Hari Ini</button>
+        <button class="btn btn-success" id="btn-input-biogas" onclick="openBiogasInputModal()"><i class="fa-solid fa-plus"></i> Input / Update Biogas</button>
+        <button class="btn" id="btn-export-biogas-excel" style="background: #15803d; color: #ffffff;" onclick="openBiogasExportModal()" title="Simpan Source Data Biogas Plant ke Excel (.xlsx)"><i class="fa-solid fa-file-excel"></i> Save Source Data</button>
+        <button class="btn btn-secondary" onclick="printBiogasDailyReport()"><i class="fa-solid fa-print"></i> Print</button>
+    </div>
+</div>
+
+<!-- KPI Summary Strip -->
+<div class="bg-kpi-grid">
+    <div class="bg-kpi-card">
+        <div class="bg-kpi-icon" style="background: #e0f2fe; color: #0284c7;"><i class="fa-solid fa-gauge-high"></i></div>
+        <div>
+            <div class="bg-kpi-label">Biogas Produced (Net)</div>
+            <div class="bg-kpi-value" id="bg-kpi-gas-vol">- m&sup3;</div>
+            <div class="bg-kpi-sub" id="bg-kpi-gas-flow">Avg Flow: - m&sup3;/h</div>
+        </div>
+    </div>
+    <div class="bg-kpi-card">
+        <div class="bg-kpi-icon" style="background: #dcfce7; color: #15803d;"><i class="fa-solid fa-atom"></i></div>
+        <div>
+            <div class="bg-kpi-label">Rata-rata Methane (CH&#8324;)</div>
+            <div class="bg-kpi-value" id="bg-kpi-methane">- %</div>
+            <div class="bg-kpi-sub" id="bg-kpi-methane-range">Min: - % | Max: - %</div>
+        </div>
+    </div>
+    <div class="bg-kpi-card">
+        <div class="bg-kpi-icon" style="background: #ffedd5; color: #ea580c;"><i class="fa-solid fa-fire-flame-curved"></i></div>
+        <div>
+            <div class="bg-kpi-label">Avg Temp. Enclosed Flare</div>
+            <div class="bg-kpi-value" id="bg-kpi-flare-avg" style="font-size: 0.96rem;">P: - | F: - | S: -</div>
+            <div class="bg-kpi-sub">Pilot / Flare / Stack (&deg;C)</div>
+        </div>
+    </div>
+    <div class="bg-kpi-card">
+        <div class="bg-kpi-icon" style="background: #f3e8ff; color: #7e22ce;"><i class="fa-solid fa-clipboard-check"></i></div>
+        <div>
+            <div class="bg-kpi-label">Kelengkapan Logsheet</div>
+            <div class="bg-kpi-value" id="bg-kpi-slots">0 / 13 Jam</div>
+            <div class="bg-kpi-sub" id="bg-kpi-pome-temp">Temp POME In/Out: - / - &deg;C</div>
+        </div>
+    </div>
+</div>
+
+<!-- Rekap Tampilan Laporan Harian Biogas Plant -->
+<div class="glass-card" style="margin-bottom: 20px; padding: 18px;">
+    <div id="biogas-rekap-print-area">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; border-bottom: 2px solid #14532d; padding-bottom: 10px;">
+            <div>
+                <div style="font-size: 0.78rem; font-weight: 700; color: #15803d; letter-spacing: 0.04em;" id="bg-sheet-mill-name">PT. DENDYMARKER INDAH LESTARI PALM OIL MILL</div>
+                <h3 style="margin: 2px 0 0; font-size: 1.15rem; color: #0f172a; font-weight: 800;"><i class="fa-solid fa-fire-flame-curved" style="color: #16a34a; margin-right: 6px;"></i>LAPORAN HARIAN BIOGAS PLANT</h3>
+            </div>
+            <div style="display: flex; gap: 16px; flex-wrap: wrap; font-size: 0.84rem; color: #334155;">
+                <div><strong>Tanggal:</strong> <span id="bg-sheet-date-label">-</span></div>
+                <div><strong>Shift:</strong> <span id="bg-sheet-shift-label">Semua Shift</span></div>
+                <div class="no-print" style="font-size: 0.76rem; color: #64748b; background: #f1f5f9; padding: 2px 8px; border-radius: 6px;"><i class="fa-solid fa-circle-info"></i> Klik baris jam untuk input / edit cepat</div>
+            </div>
+        </div>
+
+        <div class="bg-table-wrap">
+            <table class="bg-report-table" id="biogas-daily-table">
+                <thead>
+                    <tr>
+                        <th rowspan="2" class="bg-sticky-col" style="min-width: 68px;">Jam</th>
+                        <th colspan="2">FLOWMETER INLET<br>COOLING TOWER</th>
+                        <th colspan="2">FLOWMETER INLET<br>REACTOR 1</th>
+                        <th colspan="2">FLOWMETER INLET<br>REACTOR 2</th>
+                        <th colspan="2">FLOWMETER RECIRCULATION<br>REACTOR 1</th>
+                        <th colspan="2">FLOWMETER RECIRCULATION<br>REACTOR 2</th>
+                        <th colspan="3" class="bg-gas-th">GAS FLOW METER BIOGAS</th>
+                        <th colspan="2">TEMPERATUR<br>COOLING TOWER</th>
+                        <th colspan="2">TEMPERATUR<br>AIR POME</th>
+                        <th colspan="2">TEKANAN POMPA<br>RESIRKULASI</th>
+                        <th colspan="3" class="bg-flare-th">TEMPERATURE ENCLOSED FLARE</th>
+                        <th rowspan="2" style="min-width: 140px;">Remarks</th>
+                        <th rowspan="2" class="no-print" style="min-width: 82px;">Aksi</th>
+                    </tr>
+                    <tr>
+                        <th>Flow<br>(m&sup3;/h)</th><th>Total Vol<br>(m&sup3;)</th>
+                        <th>Flow<br>(m&sup3;/h)</th><th>Total Vol<br>(m&sup3;)</th>
+                        <th>Flow<br>(m&sup3;/h)</th><th>Total Vol<br>(m&sup3;)</th>
+                        <th>Flow<br>(m&sup3;/h)</th><th>Total Vol<br>(m&sup3;)</th>
+                        <th>Flow<br>(m&sup3;/h)</th><th>Total Vol<br>(m&sup3;)</th>
+                        <th class="bg-gas-subth">Flow<br>(m&sup3;/h)</th><th class="bg-gas-subth">Total Vol<br>(m&sup3;)</th><th class="bg-gas-subth">Methane<br>(%)</th>
+                        <th>In<br>(&deg;C)</th><th>Out<br>(&deg;C)</th>
+                        <th>In<br>(&deg;C)</th><th>Out<br>(&deg;C)</th>
+                        <th>Bar (I)</th><th>Bar (II)</th>
+                        <th class="bg-flare-subth">Pilot<br>(&deg;C)</th><th class="bg-flare-subth">Flare<br>(&deg;C)</th><th class="bg-flare-subth">Stack<br>(&deg;C)</th>
+                    </tr>
+                </thead>
+                <tbody id="biogas-daily-tbody">
+                    <tr><td colspan="25" style="padding: 25px; color: #64748b;">Memuat data Biogas Plant...</td></tr>
+                </tbody>
+                <tfoot id="biogas-daily-tfoot">
+                </tfoot>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Grafik & Tabel Temperature Enclosed Flare (3 Temperatur: Pilot, Flare, Stack) -->
+<div class="glass-card" style="padding: 18px; margin-bottom: 20px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px;">
+        <div>
+            <h3 style="margin: 0; font-size: 1.08rem; color: #0f172a; font-weight: 800;">
+                <i class="fa-solid fa-temperature-high" style="color: #ea580c; margin-right: 7px;"></i>
+                Grafik &amp; Tabel Temperature Enclosed Flare (Pilot, Flare, Stack)
+            </h3>
+            <span style="font-size: 0.8rem; color: #64748b;">Monitoring Tren 3 Temperatur Enclosed Flare Per 2 Jam (&deg;C)</span>
+        </div>
+        <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 0.8rem; font-weight: 700;">
+            <span style="display: inline-flex; align-items: center; gap: 5px; color: #d97706;"><span style="width: 12px; height: 12px; border-radius: 3px; background: #f59e0b; display: inline-block;"></span> Pilot (&deg;C)</span>
+            <span style="display: inline-flex; align-items: center; gap: 5px; color: #dc2626;"><span style="width: 12px; height: 12px; border-radius: 3px; background: #ef4444; display: inline-block;"></span> Flare (&deg;C)</span>
+            <span style="display: inline-flex; align-items: center; gap: 5px; color: #1d4ed8;"><span style="width: 12px; height: 12px; border-radius: 3px; background: #2563eb; display: inline-block;"></span> Stack (&deg;C)</span>
+        </div>
+    </div>
+
+    <!-- Chart Container -->
+    <div style="position: relative; width: 100%; height: 350px; margin-bottom: 18px; background: #ffffff; border: 1px solid #f1f5f9; border-radius: 10px; padding: 10px;">
+        <canvas id="biogas-enclosed-flare-chart"></canvas>
+    </div>
+
+    <!-- Tabel Ringkasan Temperature Enclosed Flare -->
+    <div style="overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 8px;">
+        <table class="bg-flare-table" id="biogas-flare-summary-table">
+            <thead>
+                <tr>
+                    <th style="width: 90px;">Jam (WIB)</th>
+                    <th style="width: 100px;">Shift</th>
+                    <th style="background: #fef3c7; color: #b45309;">Pilot (&deg;C)</th>
+                    <th style="background: #fee2e2; color: #b91c1c;">Flare (&deg;C)</th>
+                    <th style="background: #dbeafe; color: #1d4ed8;">Stack (&deg;C)</th>
+                    <th>Selisih Flare - Stack (&deg;C)</th>
+                    <th>Remarks</th>
+                </tr>
+            </thead>
+            <tbody id="biogas-flare-tbody">
+                <tr><td colspan="7" style="padding: 18px; color: #94a3b8;">Belum ada data Temperature Enclosed Flare.</td></tr>
+            </tbody>
+            <tfoot id="biogas-flare-tfoot">
+            </tfoot>
+        </table>
+    </div>
+</div>
+
+<!-- Grafik & Tabel Trend Output Gas Flow Meter Biogas (100% = 1.400 m3/h) -->
+<div class="glass-card" style="padding: 18px; margin-bottom: 20px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px;">
+        <div>
+            <h3 style="margin: 0; font-size: 1.08rem; color: #0f172a; font-weight: 800;">
+                <i class="fa-solid fa-chart-area" style="color: #0284c7; margin-right: 7px;"></i>
+                Grafik &amp; Tabel Trend Output Gas Flow Meter Biogas
+            </h3>
+            <span style="font-size: 0.8rem; color: #64748b;">Monitoring Trend Output Gas Biogas Per 2 Jam &mdash; Skala Y 100% = <strong>1.400 m&sup3;/jam</strong></span>
+        </div>
+        <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 0.8rem; font-weight: 700;">
+            <span style="display: inline-flex; align-items: center; gap: 5px; color: #0284c7;"><span style="width: 12px; height: 12px; border-radius: 3px; background: #0284c7; display: inline-block;"></span> Gas Flow Output (m&sup3;/h)</span>
+            <span style="display: inline-flex; align-items: center; gap: 5px; color: #16a34a;"><span style="width: 12px; height: 12px; border-radius: 3px; background: #16a34a; display: inline-block;"></span> Methane CH&#8324; (%)</span>
+            <span style="background: #e0f2fe; color: #0369a1; padding: 3px 9px; border-radius: 999px; font-size: 0.74rem; border: 1px solid #bae6fd;">100% Kapasitas = 1.400 m&sup3;/h</span>
+        </div>
+    </div>
+
+    <!-- Chart Container -->
+    <div style="position: relative; width: 100%; height: 360px; margin-bottom: 18px; background: #ffffff; border: 1px solid #f1f5f9; border-radius: 10px; padding: 10px;">
+        <canvas id="biogas-gas-flow-chart"></canvas>
+    </div>
+
+    <!-- Tabel Ringkasan Gas Flow Meter Biogas -->
+    <div style="overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 8px;">
+        <table class="bg-flare-table" id="biogas-gas-flow-summary-table">
+            <thead>
+                <tr>
+                    <th style="width: 90px; background: #e0f2fe; color: #0369a1;">Jam (WIB)</th>
+                    <th style="width: 95px; background: #e0f2fe; color: #0369a1;">Shift</th>
+                    <th style="background: #f0f9ff; color: #0369a1;">Total Vol (m&sup3;)</th>
+                    <th style="background: #dbeafe; color: #1d4ed8;">Flow Output (m&sup3;/h)</th>
+                    <th style="background: #e0f2fe; color: #0369a1; min-width: 170px;">% Kapasitas (vs 1.400 m&sup3;/h)</th>
+                    <th style="background: #dcfce7; color: #15803d;">Methane CH&#8324; (%)</th>
+                    <th style="background: #f8fafc; color: #334155;">Remarks</th>
+                </tr>
+            </thead>
+            <tbody id="biogas-gas-flow-tbody">
+                <tr><td colspan="7" style="padding: 18px; color: #94a3b8;">Belum ada data Gas Flow Meter Biogas.</td></tr>
+            </tbody>
+            <tfoot id="biogas-gas-flow-tfoot">
+            </tfoot>
+        </table>
+    </div>
+</div>
+
+<!-- Modal Input / Update Data Biogas Plant -->
+<div class="modal-overlay" id="modal-biogas-input" style="display: none; z-index: 9999;">
+    <div class="modal-content" style="width: 95%; max-width: 980px; max-height: 92vh; overflow-y: auto; margin: 20px auto;">
+        <div class="modal-header" style="background: #14532d; color: #ffffff; border-radius: 10px 10px 0 0; padding: 14px 18px;">
+            <h3 style="margin: 0; font-size: 1.05rem; color: #ffffff;"><i class="fa-solid fa-fire-flame-curved"></i> Input / Update Laporan Harian Biogas Plant</h3>
+            <button type="button" class="modal-close" style="color: #ffffff;" onclick="closeBiogasInputModal()">&times;</button>
+        </div>
+
+        <div style="padding: 16px;">
+            <!-- Header Info -->
+            <div class="bg-modal-section" style="background: #f0fdf4; border-color: #bbf7d0;">
+                <div class="bg-form-grid-3">
+                    <div class="bg-input-group">
+                        <label>Tanggal Laporan *</label>
+                        <input type="date" id="bg-in-date" onchange="loadBiogasSlotIntoModal()">
+                    </div>
+                    <div class="bg-input-group">
+                        <label>Jam Pembacaan *</label>
+                        <select id="bg-in-slot" onchange="loadBiogasSlotIntoModal()">
+                            <option value="1">07.00 (Awal)</option>
+                            <option value="2">09.00</option>
+                            <option value="3">11.00</option>
+                            <option value="4">13.00</option>
+                            <option value="5">15.00</option>
+                            <option value="6">17.00</option>
+                            <option value="7">19.00</option>
+                            <option value="8">21.00</option>
+                            <option value="9">23.00</option>
+                            <option value="10">01.00</option>
+                            <option value="11">03.00</option>
+                            <option value="12">05.00</option>
+                            <option value="13">07.00 (Akhir)</option>
+                        </select>
+                    </div>
+                    <div class="bg-input-group">
+                        <label>Shift</label>
+                        <select id="bg-in-shift">
+                            <option value="Shift 1">Shift 1 (07.00 - 15.00)</option>
+                            <option value="Shift 2">Shift 2 (15.00 - 23.00)</option>
+                            <option value="Shift 3">Shift 3 (23.00 - 07.00)</option>
+                        </select>
+                    </div>
+                </div>
+                <div id="bg-modal-status-banner" style="margin-top: 8px; font-size: 0.78rem; color: #15803d; font-weight: 600;"></div>
+            </div>
+
+            <!-- Section 1: Flowmeter Inlet -->
+            <div class="bg-modal-section">
+                <div class="bg-modal-section-title" style="justify-content: space-between; flex-wrap: wrap;">
+                    <span><i class="fa-solid fa-water" style="color: #0284c7;"></i> 1. Flowmeter Inlet (Cooling Tower, Reactor 1 &amp; Reactor 2)</span>
+                    <span style="font-size: 0.72rem; font-weight: 600; color: #0369a1; background: #e0f2fe; padding: 2px 8px; border-radius: 6px;"><i class="fa-solid fa-calculator"></i> Input Total Vol saja — Flow (m&sup3;/h) dihitung otomatis dari selisih sebelumnya</span>
+                </div>
+                <div class="bg-form-grid-3">
+                    <div class="bg-sub-box">
+                        <div class="bg-sub-box-title">Inlet Cooling Tower</div>
+                        <div class="bg-input-row">
+                            <div class="bg-input-group"><label style="color: #166534; font-weight: 700;">Total Vol (m&sup3;) *</label><input type="number" step="any" id="bg-ict-vol" placeholder="Input Total Vol" oninput="recalcBiogasModalAutoFlows()"></div>
+                            <div class="bg-input-group"><label>Flow (m&sup3;/h) <span style="color:#0284c7;">(Auto)</span></label><input type="text" id="bg-ict-flow" readonly tabindex="-1" placeholder="Otomatis" style="background: #f1f5f9; color: #0f172a; font-weight: 700; cursor: not-allowed;"></div>
+                        </div>
+                        <div id="bg-ict-prev-hint" style="font-size: 0.69rem; color: #64748b; margin-top: 4px;"></div>
+                    </div>
+                    <div class="bg-sub-box">
+                        <div class="bg-sub-box-title">Inlet Reactor 1</div>
+                        <div class="bg-input-row">
+                            <div class="bg-input-group"><label style="color: #166534; font-weight: 700;">Total Vol (m&sup3;) *</label><input type="number" step="any" id="bg-ir1-vol" placeholder="Input Total Vol" oninput="recalcBiogasModalAutoFlows()"></div>
+                            <div class="bg-input-group"><label>Flow (m&sup3;/h) <span style="color:#0284c7;">(Auto)</span></label><input type="text" id="bg-ir1-flow" readonly tabindex="-1" placeholder="Otomatis" style="background: #f1f5f9; color: #0f172a; font-weight: 700; cursor: not-allowed;"></div>
+                        </div>
+                        <div id="bg-ir1-prev-hint" style="font-size: 0.69rem; color: #64748b; margin-top: 4px;"></div>
+                    </div>
+                    <div class="bg-sub-box">
+                        <div class="bg-sub-box-title">Inlet Reactor 2</div>
+                        <div class="bg-input-row">
+                            <div class="bg-input-group"><label style="color: #166534; font-weight: 700;">Total Vol (m&sup3;) *</label><input type="number" step="any" id="bg-ir2-vol" placeholder="Input Total Vol" oninput="recalcBiogasModalAutoFlows()"></div>
+                            <div class="bg-input-group"><label>Flow (m&sup3;/h) <span style="color:#0284c7;">(Auto)</span></label><input type="text" id="bg-ir2-flow" readonly tabindex="-1" placeholder="Otomatis" style="background: #f1f5f9; color: #0f172a; font-weight: 700; cursor: not-allowed;"></div>
+                        </div>
+                        <div id="bg-ir2-prev-hint" style="font-size: 0.69rem; color: #64748b; margin-top: 4px;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section 2: Flowmeter Recirculation & Gas Flow Meter -->
+            <div class="bg-modal-section">
+                <div class="bg-modal-section-title" style="justify-content: space-between; flex-wrap: wrap;">
+                    <span><i class="fa-solid fa-arrows-spin" style="color: #16a34a;"></i> 2. Flowmeter Recirculation &amp; Gas Flow Meter Biogas</span>
+                    <span style="font-size: 0.72rem; font-weight: 600; color: #166534; background: #dcfce7; padding: 2px 8px; border-radius: 6px;">Rumus: (Total Vol Sekarang &minus; Sebelumnya) &divide; &Delta;Jam</span>
+                </div>
+                <div class="bg-form-grid-3">
+                    <div class="bg-sub-box">
+                        <div class="bg-sub-box-title">Recirculation Reactor 1</div>
+                        <div class="bg-input-row">
+                            <div class="bg-input-group"><label style="color: #166534; font-weight: 700;">Total Vol (m&sup3;) *</label><input type="number" step="any" id="bg-rr1-vol" placeholder="Input Total Vol" oninput="recalcBiogasModalAutoFlows()"></div>
+                            <div class="bg-input-group"><label>Flow (m&sup3;/h) <span style="color:#0284c7;">(Auto)</span></label><input type="text" id="bg-rr1-flow" readonly tabindex="-1" placeholder="Otomatis" style="background: #f1f5f9; color: #0f172a; font-weight: 700; cursor: not-allowed;"></div>
+                        </div>
+                        <div id="bg-rr1-prev-hint" style="font-size: 0.69rem; color: #64748b; margin-top: 4px;"></div>
+                    </div>
+                    <div class="bg-sub-box">
+                        <div class="bg-sub-box-title">Recirculation Reactor 2</div>
+                        <div class="bg-input-row">
+                            <div class="bg-input-group"><label style="color: #166534; font-weight: 700;">Total Vol (m&sup3;) *</label><input type="number" step="any" id="bg-rr2-vol" placeholder="Input Total Vol" oninput="recalcBiogasModalAutoFlows()"></div>
+                            <div class="bg-input-group"><label>Flow (m&sup3;/h) <span style="color:#0284c7;">(Auto)</span></label><input type="text" id="bg-rr2-flow" readonly tabindex="-1" placeholder="Otomatis" style="background: #f1f5f9; color: #0f172a; font-weight: 700; cursor: not-allowed;"></div>
+                        </div>
+                        <div id="bg-rr2-prev-hint" style="font-size: 0.69rem; color: #64748b; margin-top: 4px;"></div>
+                    </div>
+                    <div class="bg-sub-box" style="border-color: #bae6fd; background: #f0f9ff;">
+                        <div class="bg-sub-box-title" style="color: #0369a1;">Gas Flow Meter Biogas</div>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;">
+                            <div class="bg-input-group"><label style="color: #0369a1; font-weight: 700;">Total Vol *</label><input type="number" step="any" id="bg-gas-vol" placeholder="Total Vol" oninput="recalcBiogasModalAutoFlows()"></div>
+                            <div class="bg-input-group"><label>Flow <span style="color:#0284c7;">(Auto)</span></label><input type="text" id="bg-gas-flow" readonly tabindex="-1" placeholder="Auto" style="background: #e2e8f0; color: #0369a1; font-weight: 700; cursor: not-allowed;"></div>
+                            <div class="bg-input-group"><label>Methane (%)</label><input type="number" step="any" id="bg-gas-methane" placeholder="-" oninput="validateBiogasModalSafety()"></div>
+                        </div>
+                        <div id="bg-gas-prev-hint" style="font-size: 0.69rem; color: #0369a1; margin-top: 4px;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section 3: Temperatur & Tekanan -->
+            <div class="bg-modal-section">
+                <div class="bg-modal-section-title"><i class="fa-solid fa-gauge" style="color: #7c3aed;"></i> 3. Temperatur Cooling Tower, Air POME &amp; Tekanan Pompa Resirkulasi</div>
+                <div class="bg-form-grid-3">
+                    <div class="bg-sub-box">
+                        <div class="bg-sub-box-title">Temperatur Cooling Tower (&deg;C)</div>
+                        <div class="bg-input-row">
+                            <div class="bg-input-group"><label>In (&deg;C)</label><input type="number" step="any" id="bg-temp-ct-in" placeholder="-" oninput="validateBiogasModalSafety()"></div>
+                            <div class="bg-input-group"><label>Out (&deg;C)</label><input type="number" step="any" id="bg-temp-ct-out" placeholder="-" oninput="validateBiogasModalSafety()"></div>
+                        </div>
+                    </div>
+                    <div class="bg-sub-box">
+                        <div class="bg-sub-box-title">Temperatur Air POME (&deg;C)</div>
+                        <div class="bg-input-row">
+                            <div class="bg-input-group"><label>In (&deg;C)</label><input type="number" step="any" id="bg-temp-pome-in" placeholder="-" oninput="validateBiogasModalSafety()"></div>
+                            <div class="bg-input-group"><label>Out (&deg;C)</label><input type="number" step="any" id="bg-temp-pome-out" placeholder="-" oninput="validateBiogasModalSafety()"></div>
+                        </div>
+                    </div>
+                    <div class="bg-sub-box">
+                        <div class="bg-sub-box-title">Tekanan Pompa Resirkulasi</div>
+                        <div class="bg-input-row">
+                            <div class="bg-input-group"><label>Bar (I)</label><input type="number" step="any" id="bg-press-1" placeholder="-" oninput="validateBiogasModalSafety()"></div>
+                            <div class="bg-input-group"><label>Bar (II)</label><input type="number" step="any" id="bg-press-2" placeholder="-" oninput="validateBiogasModalSafety()"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section 4: Temperature Enclosed Flare (3 Temperatur) -->
+            <div class="bg-modal-section" style="background: #fff7ed; border-color: #fed7aa;">
+                <div class="bg-modal-section-title" style="color: #9a3412; border-color: #fed7aa;"><i class="fa-solid fa-fire-flame-curved" style="color: #ea580c;"></i> 4. Temperature Enclosed Flare (3 Temperatur)</div>
+                <div class="bg-form-grid-3">
+                    <div class="bg-input-group">
+                        <label style="color: #b45309; font-weight: 700;">Pilot (&deg;C)</label>
+                        <input type="number" step="any" id="bg-flare-pilot" placeholder="Contoh: 383.5" style="border-color: #fcd34d; font-weight: 600;" oninput="validateBiogasModalSafety()">
+                    </div>
+                    <div class="bg-input-group">
+                        <label style="color: #b91c1c; font-weight: 700;">Flare (&deg;C)</label>
+                        <input type="number" step="any" id="bg-flare-temp" placeholder="Contoh: 843.4" style="border-color: #fca5a5; font-weight: 600;" oninput="validateBiogasModalSafety()">
+                    </div>
+                    <div class="bg-input-group">
+                        <label style="color: #1d4ed8; font-weight: 700;">Stack (&deg;C)</label>
+                        <input type="number" step="any" id="bg-flare-stack" placeholder="Contoh: 736.8" style="border-color: #93c5fd; font-weight: 600;" oninput="validateBiogasModalSafety()">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section 5: Remarks & Meter Reset Override -->
+            <div class="bg-modal-section" style="margin-bottom: 12px;">
+                <div class="bg-input-group">
+                    <label style="font-weight: 700; color: #334155;">Remarks / Catatan Operasional</label>
+                    <textarea id="bg-remarks" rows="2" placeholder="Masukkan keterangan atau catatan operasional bila ada..." oninput="validateBiogasModalSafety()"></textarea>
+                </div>
+                <label style="display: inline-flex; align-items: center; gap: 7px; margin-top: 8px; font-size: 0.76rem; color: #475569; cursor: pointer;">
+                    <input type="checkbox" id="bg-allow-meter-reset" onchange="recalcBiogasModalAutoFlows()">
+                    <span><strong>Mode Reset / Penggantian Flowmeter</strong> (centang hanya jika meteran benar-benar di-reset ke 0 &amp; wajib isi alasan di Remarks)</span>
+                </label>
+            </div>
+
+            <!-- Live Safety Validation Summary Banner -->
+            <div id="bg-safety-summary" class="bg-safety-box bg-safety-ok" style="display: none;"></div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap;">
+                <button type="button" class="btn" style="background: #e2e8f0; color: #334155;" onclick="closeBiogasInputModal()">Batal</button>
+                <button type="button" class="btn btn-info" id="btn-save-biogas-next" onclick="saveBiogasPlantData(true)"><i class="fa-solid fa-forward-step"></i> Simpan &amp; Lanjut Jam Berikutnya</button>
+                <button type="button" class="btn btn-success" id="btn-save-biogas" onclick="saveBiogasPlantData(false)"><i class="fa-solid fa-floppy-disk"></i> Simpan Data</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Save Source Data Excel Biogas Plant -->
+<div class="modal-overlay" id="modal-biogas-export" style="display: none; z-index: 10000;">
+    <div class="modal-content" style="width: 94%; max-width: 560px; margin: 40px auto;">
+        <div class="modal-header" style="background: #15803d; color: #ffffff; border-radius: 10px 10px 0 0; padding: 14px 18px;">
+            <h3 style="margin: 0; font-size: 1.02rem; color: #ffffff;"><i class="fa-solid fa-file-excel"></i> Save Source Data Biogas Plant (Excel)</h3>
+            <button type="button" class="modal-close" style="color: #ffffff;" onclick="closeBiogasExportModal()">&times;</button>
+        </div>
+        <div style="padding: 16px;">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+                <div class="bg-input-group">
+                    <label>Dari Tanggal</label>
+                    <input type="date" id="ebg-start-date" onchange="refreshBiogasExportPreview(true)">
+                </div>
+                <div class="bg-input-group">
+                    <label>Sampai Tanggal</label>
+                    <input type="date" id="ebg-end-date" onchange="refreshBiogasExportPreview(true)">
+                </div>
+            </div>
+
+            <div class="bg-input-group" style="margin-bottom: 12px;">
+                <label>Filter Shift</label>
+                <select id="ebg-shift" onchange="refreshBiogasExportPreview(true)">
+                    <option value="all">Semua Shift</option>
+                    <option value="Shift 1">Shift 1 (07.00 - 15.00)</option>
+                    <option value="Shift 2">Shift 2 (15.00 - 23.00)</option>
+                    <option value="Shift 3">Shift 3 (23.00 - 07.00)</option>
+                </select>
+            </div>
+
+            <div class="bg-input-group" style="margin-bottom: 12px;">
+                <label>Nama File Excel (.xlsx)</label>
+                <input type="text" id="ebg-filename" oninput="this.dataset.userEdited='1'" placeholder="Source_Data_Biogas_Plant">
+            </div>
+
+            <div id="ebg-preview-box" style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 12px; font-size: 0.83rem; color: #1e293b; margin-bottom: 14px;">
+                Memeriksa data...
+            </div>
+
+            <div style="font-size: 0.76rem; color: #64748b; margin-bottom: 14px; line-height: 1.45;">
+                <strong>File Excel terdiri dari 4 sheet siap pakai:</strong><br>
+                1. <b>Laporan Harian Biogas</b> (Format tabel lengkap sesuai screen + TOTAL/Start/Stop/Total &amp; Tanda Tangan)<br>
+                2. <b>Source Data Raw</b> (Tabel datar siap olah / Pivot / analisis lanjutan)<br>
+                3. <b>Enclosed Flare Temp</b> (Data &amp; ringkasan 3 Temperatur: Pilot, Flare, Stack)<br>
+                4. <b>Gas Flow Biogas</b> (Data &amp; % Kapasitas Output Gas vs 1.400 m&sup3;/h)
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                <button type="button" class="btn" style="background: #e2e8f0; color: #334155;" onclick="closeBiogasExportModal()">Batal</button>
+                <button type="button" class="btn" style="background: #15803d; color: #ffffff; font-weight: 700;" onclick="executeBiogasExportExcel()"><i class="fa-solid fa-download"></i> Simpan ke Excel (.xlsx)</button>
+            </div>
+        </div>
+    </div>
+</div>
+`;
+
+window.renderBiogasPlantView = function() {
+    const today = window.getLocalDate ? window.getLocalDate() : new Date().toISOString().split('T')[0];
+    const dateInput = document.getElementById('bg-date');
+    if (dateInput && !dateInput.value) {
+        dateInput.value = today;
+    }
+
+    // Show Mill selector for Admin / users not bound to a specific Mill
+    const millWrap = document.getElementById('bg-mill-select-wrap');
+    const millSel = document.getElementById('bg-mill-select');
+    const userEst = (window.currentUser && window.currentUser.estate) ? window.currentUser.estate : '';
+    const isSpecificMill = userEst && userEst.toLowerCase().includes('mill');
+    if (millWrap && millSel) {
+        if (isSpecificMill) {
+            millWrap.style.display = 'none';
+            let matched = false;
+            for (let i = 0; i < millSel.options.length; i++) {
+                if (millSel.options[i].value.toLowerCase() === userEst.toLowerCase()) {
+                    millSel.selectedIndex = i;
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
+                const opt = document.createElement('option');
+                opt.value = userEst;
+                opt.textContent = userEst;
+                millSel.appendChild(opt);
+                millSel.value = userEst;
+            }
+        } else {
+            millWrap.style.display = 'flex';
+        }
+    }
+
+    // Enforce input permission
+    const canInput = window.hasPermission
+        ? (window.hasPermission('biogas_plant', 'input') || window.hasPermission('biogas_plant', 'edit'))
+        : true;
+    const btnInput = document.getElementById('btn-input-biogas');
+    if (btnInput) btnInput.style.display = canInput ? 'inline-flex' : 'none';
+
+    window.loadBiogasPlantData();
+};
+
+window.resetBiogasToday = function() {
+    const today = window.getLocalDate ? window.getLocalDate() : new Date().toISOString().split('T')[0];
+    const dateEl = document.getElementById('bg-date');
+    if (dateEl) dateEl.value = today;
+    const shiftEl = document.getElementById('bg-shift-filter');
+    if (shiftEl) shiftEl.value = 'all';
+    window.loadBiogasPlantData();
+};
+
+window.computeBiogasColumnStats = function(rows) {
+    const numCols = [
+        'ict_flow', 'ict_total_vol',
+        'ir1_flow', 'ir1_total_vol',
+        'ir2_flow', 'ir2_total_vol',
+        'rr1_flow', 'rr1_total_vol',
+        'rr2_flow', 'rr2_total_vol',
+        'gas_flow', 'gas_total_vol', 'gas_methane',
+        'temp_ct_in', 'temp_ct_out',
+        'temp_pome_in', 'temp_pome_out',
+        'press_pump_1', 'press_pump_2',
+        'flare_pilot', 'flare_temp', 'flare_stack'
+    ];
+    const volCols = ['ict_total_vol', 'ir1_total_vol', 'ir2_total_vol', 'rr1_total_vol', 'rr2_total_vol', 'gas_total_vol'];
+    const sorted = [...rows].sort((a, b) => (parseInt(a.slot_order, 10) || 0) - (parseInt(b.slot_order, 10) || 0));
+
+    const stats = {};
+    numCols.forEach(col => {
+        const vals = sorted
+            .map(r => (r[col] !== null && r[col] !== undefined && r[col] !== '' ? parseFloat(r[col]) : NaN))
+            .filter(v => !isNaN(v));
+        if (vals.length === 0) {
+            stats[col] = { count: 0, avg: null, min: null, max: null, start: null, stop: null, diff: null };
+        } else {
+            const sum = vals.reduce((a, b) => a + b, 0);
+            const start = vals[0];
+            const stop = vals[vals.length - 1];
+            const diff = vals.length >= 2 ? Number((stop - start).toFixed(3)) : 0;
+            stats[col] = {
+                count: vals.length,
+                avg: Number((sum / vals.length).toFixed(2)),
+                min: Number(Math.min(...vals).toFixed(2)),
+                max: Number(Math.max(...vals).toFixed(2)),
+                start: Number(start.toFixed(3)),
+                stop: Number(stop.toFixed(3)),
+                diff: volCols.includes(col) ? diff : null
+            };
+        }
+    });
+    return stats;
+};
+
+window.loadBiogasPlantData = async function() {
+    const today = window.getLocalDate ? window.getLocalDate() : new Date().toISOString().split('T')[0];
+    const dateEl = document.getElementById('bg-date');
+    const shiftEl = document.getElementById('bg-shift-filter');
+    const date = (dateEl && dateEl.value) ? dateEl.value : today;
+    const shift = (shiftEl && shiftEl.value) ? shiftEl.value : 'all';
+    const mill = window.getBiogasActiveMill();
+
+    const millNameEl = document.getElementById('bg-sheet-mill-name');
+    const dateLabelEl = document.getElementById('bg-sheet-date-label');
+    const shiftLabelEl = document.getElementById('bg-sheet-shift-label');
+    if (millNameEl) millNameEl.textContent = window.getBiogasMillFormalTitle(mill);
+    if (dateLabelEl) dateLabelEl.textContent = window.formatBiogasDateIndo(date);
+    if (shiftLabelEl) shiftLabelEl.textContent = shift === 'all' ? 'Semua Shift (07.00 - 07.00)' : shift;
+
+    const tbody = document.getElementById('biogas-daily-tbody');
+    if (tbody) {
+        tbody.innerHTML = '<tr><td colspan="25" style="padding: 25px; color: #64748b;"><i class="fa-solid fa-spinner fa-spin"></i> Memuat data Laporan Harian Biogas Plant...</td></tr>';
+    }
+
+    try {
+        const q = shift !== 'all' ? `?shift=${encodeURIComponent(shift)}` : '';
+        const res = await fetch(`${API_URL}/biogas-plant/${encodeURIComponent(mill)}/${encodeURIComponent(date)}${q}`);
+        const rows = res.ok ? await res.json() : [];
+        window.biogasPlantData = Array.isArray(rows) ? rows : [];
+        window.renderBiogasTablesAndChart();
+    } catch (err) {
+        console.error('Error loading Biogas Plant data:', err);
+        window.biogasPlantData = [];
+        if (tbody) {
+            tbody.innerHTML = '<tr><td colspan="25" style="padding: 25px; color: #dc2626;">Gagal memuat data dari server.</td></tr>';
+        }
+    }
+};
+
+window.renderBiogasTablesAndChart = function() {
+    const rows = Array.isArray(window.biogasPlantData) ? window.biogasPlantData : [];
+    const bySlot = {};
+    rows.forEach(r => {
+        bySlot[parseInt(r.slot_order, 10)] = r;
+    });
+
+    const shiftFilter = (document.getElementById('bg-shift-filter') || {}).value || 'all';
+    const slotsToDisplay = window.BIOGAS_TIME_SLOTS.filter(s => {
+        if (shiftFilter === 'all') return true;
+        const r = bySlot[s.order];
+        if (r && r.shift) return r.shift.toLowerCase() === shiftFilter.toLowerCase();
+        return s.shiftHint === shiftFilter;
+    });
+
+    const canEdit = window.hasPermission
+        ? (window.hasPermission('biogas_plant', 'input') || window.hasPermission('biogas_plant', 'edit'))
+        : true;
+    const canDelete = window.hasPermission ? window.hasPermission('biogas_plant', 'delete') : true;
+
+    const fmt = (v, d = 3) => window.fmtBiogasNum(v, d);
+    const fmtTemp = (v) => window.fmtBiogasNum(v, 1);
+    const fmt2 = (v) => window.fmtBiogasNum(v, 2);
+
+    const tbody = document.getElementById('biogas-daily-tbody');
+    if (tbody) {
+        let html = '';
+        slotsToDisplay.forEach(slot => {
+            const r = bySlot[slot.order] || null;
+            const clickAttr = canEdit ? `onclick="openBiogasInputModal(${slot.order})"` : '';
+            const rowClass = canEdit ? 'bg-clickable-row' : '';
+            const filledStyle = r ? '' : 'color: #94a3b8;';
+
+            html += `
+                <tr class="${rowClass}" ${clickAttr} style="${filledStyle}">
+                    <td class="bg-sticky-col" title="${slot.key}">${slot.display}</td>
+                    <td>${r ? fmt(r.ict_flow, 4) : '-'}</td>
+                    <td>${r ? fmt(r.ict_total_vol, 3) : '-'}</td>
+                    <td>${r ? fmt(r.ir1_flow, 4) : '-'}</td>
+                    <td>${r ? fmt(r.ir1_total_vol, 3) : '-'}</td>
+                    <td>${r ? fmt(r.ir2_flow, 4) : '-'}</td>
+                    <td>${r ? fmt(r.ir2_total_vol, 3) : '-'}</td>
+                    <td>${r ? fmt(r.rr1_flow, 4) : '-'}</td>
+                    <td>${r ? fmt(r.rr1_total_vol, 3) : '-'}</td>
+                    <td>${r ? fmt(r.rr2_flow, 4) : '-'}</td>
+                    <td>${r ? fmt(r.rr2_total_vol, 3) : '-'}</td>
+                    <td style="background: #f0f9ff; font-weight: ${r && r.gas_flow != null ? '600' : '400'};">${r ? fmt2(r.gas_flow) : '-'}</td>
+                    <td style="background: #f0f9ff;">${r ? fmt(r.gas_total_vol, 3) : '-'}</td>
+                    <td style="background: #f0f9ff; font-weight: ${r && r.gas_methane != null ? '700' : '400'}; color: #0369a1;">${r ? fmt2(r.gas_methane) : '-'}</td>
+                    <td>${r ? fmtTemp(r.temp_ct_in) : '-'}</td>
+                    <td>${r ? fmtTemp(r.temp_ct_out) : '-'}</td>
+                    <td>${r ? fmtTemp(r.temp_pome_in) : '-'}</td>
+                    <td>${r ? fmtTemp(r.temp_pome_out) : '-'}</td>
+                    <td>${r ? fmt2(r.press_pump_1) : '-'}</td>
+                    <td>${r ? fmt2(r.press_pump_2) : '-'}</td>
+                    <td style="background: #fffbeb; color: #b45309; font-weight: ${r && r.flare_pilot != null ? '700' : '400'};">${r ? fmtTemp(r.flare_pilot) : '-'}</td>
+                    <td style="background: #fef2f2; color: #b91c1c; font-weight: ${r && r.flare_temp != null ? '700' : '400'};">${r ? fmtTemp(r.flare_temp) : '-'}</td>
+                    <td style="background: #eff6ff; color: #1d4ed8; font-weight: ${r && r.flare_stack != null ? '700' : '400'};">${r ? fmtTemp(r.flare_stack) : '-'}</td>
+                    <td style="text-align: left; white-space: normal; max-width: 180px;">${r && r.remarks ? r.remarks.replace(/</g, '&lt;') : '-'}</td>
+                    <td class="no-print" onclick="event.stopPropagation();">
+                        <div style="display: flex; gap: 4px; justify-content: center;">
+                            ${canEdit ? `<button class="btn btn-primary btn-sm" style="padding: 3px 7px; font-size: 0.72rem;" title="Input / Edit Jam ${slot.display}" onclick="openBiogasInputModal(${slot.order})"><i class="fa-solid fa-pen"></i></button>` : ''}
+                            ${(canDelete && r) ? `<button class="btn btn-danger btn-sm" style="padding: 3px 7px; font-size: 0.72rem; background: #ef4444; color: #fff;" title="Hapus Data" onclick="deleteBiogasPlantRow(${r.id})"><i class="fa-solid fa-trash"></i></button>` : ''}
+                        </div>
+                    </td>
+                </tr>
+            `;
+        });
+        tbody.innerHTML = html;
+    }
+
+    // Footer summary rows: RATA-RATA / TOTAL, Start, Stop, Total (Stop - Start)
+    const stats = window.computeBiogasColumnStats(rows);
+    const tfoot = document.getElementById('biogas-daily-tfoot');
+    if (tfoot) {
+        const sAvg = (k, d = 2) => stats[k] && stats[k].avg !== null ? fmt(stats[k].avg, d) : '-';
+        const sStart = (k) => stats[k] && stats[k].start !== null ? fmt(stats[k].start, 3) : '-';
+        const sStop = (k) => stats[k] && stats[k].stop !== null ? fmt(stats[k].stop, 3) : '-';
+        const sDiff = (k) => stats[k] && stats[k].diff !== null ? fmt(stats[k].diff, 3) : '-';
+
+        tfoot.innerHTML = `
+            <tr>
+                <td class="bg-sticky-col" style="background: #e2e8f0;">TOTAL / AVG</td>
+                <td>${sAvg('ict_flow')}</td><td>${sDiff('ict_total_vol')}</td>
+                <td>${sAvg('ir1_flow')}</td><td>${sDiff('ir1_total_vol')}</td>
+                <td>${sAvg('ir2_flow')}</td><td>${sDiff('ir2_total_vol')}</td>
+                <td>${sAvg('rr1_flow')}</td><td>${sDiff('rr1_total_vol')}</td>
+                <td>${sAvg('rr2_flow')}</td><td>${sDiff('rr2_total_vol')}</td>
+                <td>${sAvg('gas_flow')}</td><td>${sDiff('gas_total_vol')}</td><td>${sAvg('gas_methane')}</td>
+                <td>${sAvg('temp_ct_in', 1)}</td><td>${sAvg('temp_ct_out', 1)}</td>
+                <td>${sAvg('temp_pome_in', 1)}</td><td>${sAvg('temp_pome_out', 1)}</td>
+                <td>${sAvg('press_pump_1')}</td><td>${sAvg('press_pump_2')}</td>
+                <td style="color: #b45309;">${sAvg('flare_pilot', 1)}</td>
+                <td style="color: #b91c1c;">${sAvg('flare_temp', 1)}</td>
+                <td style="color: #1d4ed8;">${sAvg('flare_stack', 1)}</td>
+                <td></td>
+                <td class="no-print"></td>
+            </tr>
+            <tr>
+                <td class="bg-sticky-col" style="background: #f1f5f9;">Start</td>
+                <td></td><td>${sStart('ict_total_vol')}</td>
+                <td></td><td>${sStart('ir1_total_vol')}</td>
+                <td></td><td>${sStart('ir2_total_vol')}</td>
+                <td></td><td>${sStart('rr1_total_vol')}</td>
+                <td></td><td>${sStart('rr2_total_vol')}</td>
+                <td></td><td>${sStart('gas_total_vol')}</td><td></td>
+                <td colspan="9"></td>
+                <td></td>
+                <td class="no-print"></td>
+            </tr>
+            <tr>
+                <td class="bg-sticky-col" style="background: #f1f5f9;">Stop</td>
+                <td></td><td>${sStop('ict_total_vol')}</td>
+                <td></td><td>${sStop('ir1_total_vol')}</td>
+                <td></td><td>${sStop('ir2_total_vol')}</td>
+                <td></td><td>${sStop('rr1_total_vol')}</td>
+                <td></td><td>${sStop('rr2_total_vol')}</td>
+                <td></td><td>${sStop('gas_total_vol')}</td><td></td>
+                <td colspan="9"></td>
+                <td></td>
+                <td class="no-print"></td>
+            </tr>
+            <tr class="bg-row-total">
+                <td class="bg-sticky-col" style="background: #bbf7d0; color: #14532d;">Total</td>
+                <td></td><td>${sDiff('ict_total_vol')}</td>
+                <td></td><td>${sDiff('ir1_total_vol')}</td>
+                <td></td><td>${sDiff('ir2_total_vol')}</td>
+                <td></td><td>${sDiff('rr1_total_vol')}</td>
+                <td></td><td>${sDiff('rr2_total_vol')}</td>
+                <td></td><td>${sDiff('gas_total_vol')}</td><td></td>
+                <td colspan="9" style="text-align: left; font-size: 0.74rem; color: #166534;">Selisih Totalizer (Stop - Start) dalam m&sup3;</td>
+                <td></td>
+                <td class="no-print"></td>
+            </tr>
+        `;
+    }
+
+    // Update KPI Cards
+    const kpiGasVol = document.getElementById('bg-kpi-gas-vol');
+    const kpiGasFlow = document.getElementById('bg-kpi-gas-flow');
+    const kpiMethane = document.getElementById('bg-kpi-methane');
+    const kpiMethaneRange = document.getElementById('bg-kpi-methane-range');
+    const kpiFlareAvg = document.getElementById('bg-kpi-flare-avg');
+    const kpiSlots = document.getElementById('bg-kpi-slots');
+    const kpiPomeTemp = document.getElementById('bg-kpi-pome-temp');
+
+    if (kpiGasVol) kpiGasVol.textContent = stats.gas_total_vol.diff !== null ? `${fmt(stats.gas_total_vol.diff, 2)} m\u00B3` : '- m\u00B3';
+    if (kpiGasFlow) kpiGasFlow.textContent = `Avg Flow: ${stats.gas_flow.avg !== null ? fmt2(stats.gas_flow.avg) : '-'} m\u00B3/h`;
+    if (kpiMethane) kpiMethane.textContent = stats.gas_methane.avg !== null ? `${fmt2(stats.gas_methane.avg)} %` : '- %';
+    if (kpiMethaneRange) kpiMethaneRange.textContent = `Min: ${stats.gas_methane.min !== null ? fmt2(stats.gas_methane.min) : '-'}% | Max: ${stats.gas_methane.max !== null ? fmt2(stats.gas_methane.max) : '-'}%`;
+    if (kpiFlareAvg) {
+        const pAvg = stats.flare_pilot.avg !== null ? fmtTemp(stats.flare_pilot.avg) : '-';
+        const fAvg = stats.flare_temp.avg !== null ? fmtTemp(stats.flare_temp.avg) : '-';
+        const sAvgVal = stats.flare_stack.avg !== null ? fmtTemp(stats.flare_stack.avg) : '-';
+        kpiFlareAvg.innerHTML = `<span style="color:#d97706;">P: ${pAvg}</span> | <span style="color:#dc2626;">F: ${fAvg}</span> | <span style="color:#1d4ed8;">S: ${sAvgVal}</span>`;
+    }
+    if (kpiSlots) kpiSlots.textContent = `${rows.length} / ${slotsToDisplay.length} Jam`;
+    if (kpiPomeTemp) {
+        const pIn = stats.temp_pome_in.avg !== null ? fmtTemp(stats.temp_pome_in.avg) : '-';
+        const pOut = stats.temp_pome_out.avg !== null ? fmtTemp(stats.temp_pome_out.avg) : '-';
+        kpiPomeTemp.textContent = `Temp POME In/Out: ${pIn} / ${pOut} \u00B0C`;
+    }
+
+    // Render Enclosed Flare Chart + Table & Gas Flow Meter Biogas Chart + Table
+    window.renderBiogasFlareChartAndTable(slotsToDisplay, bySlot, stats);
+    window.renderBiogasGasFlowChartAndTable(slotsToDisplay, bySlot, stats);
+};
+
+window.renderBiogasFlareChartAndTable = function(slotsToDisplay, bySlot, stats) {
+    const labels = slotsToDisplay.map(s => s.key);
+    const pilotData = slotsToDisplay.map(s => {
+        const r = bySlot[s.order];
+        return (r && r.flare_pilot !== null && r.flare_pilot !== undefined && r.flare_pilot !== '') ? parseFloat(r.flare_pilot) : null;
+    });
+    const flareData = slotsToDisplay.map(s => {
+        const r = bySlot[s.order];
+        return (r && r.flare_temp !== null && r.flare_temp !== undefined && r.flare_temp !== '') ? parseFloat(r.flare_temp) : null;
+    });
+    const stackData = slotsToDisplay.map(s => {
+        const r = bySlot[s.order];
+        return (r && r.flare_stack !== null && r.flare_stack !== undefined && r.flare_stack !== '') ? parseFloat(r.flare_stack) : null;
+    });
+
+    // 1. Render Chart.js Multi-Line Chart (3 Temperatures)
+    const canvas = document.getElementById('biogas-enclosed-flare-chart');
+    if (canvas && typeof Chart !== 'undefined') {
+        if (window.biogasFlareChart) {
+            window.biogasFlareChart.destroy();
+            window.biogasFlareChart = null;
+        }
+        if (window.ChartDataLabels) {
+            try { Chart.register(window.ChartDataLabels); } catch (e) {}
+        }
+
+        window.biogasFlareChart = new Chart(canvas.getContext('2d'), {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [
+                    {
+                        label: 'Pilot (°C)',
+                        data: pilotData,
+                        borderColor: '#f59e0b',
+                        backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                        pointBackgroundColor: '#d97706',
+                        pointBorderColor: '#ffffff',
+                        pointBorderWidth: 2,
+                        pointRadius: 5,
+                        pointHoverRadius: 7,
+                        borderWidth: 2.5,
+                        tension: 0.25,
+                        spanGaps: true,
+                        fill: false
+                    },
+                    {
+                        label: 'Flare (°C)',
+                        data: flareData,
+                        borderColor: '#ef4444',
+                        backgroundColor: 'rgba(239, 68, 68, 0.14)',
+                        pointBackgroundColor: '#dc2626',
+                        pointBorderColor: '#ffffff',
+                        pointBorderWidth: 2,
+                        pointRadius: 5,
+                        pointHoverRadius: 7,
+                        borderWidth: 2.8,
+                        tension: 0.25,
+                        spanGaps: true,
+                        fill: false
+                    },
+                    {
+                        label: 'Stack (°C)',
+                        data: stackData,
+                        borderColor: '#2563eb',
+                        backgroundColor: 'rgba(37, 99, 235, 0.14)',
+                        pointBackgroundColor: '#1d4ed8',
+                        pointBorderColor: '#ffffff',
+                        pointBorderWidth: 2,
+                        pointRadius: 5,
+                        pointHoverRadius: 7,
+                        borderWidth: 2.5,
+                        tension: 0.25,
+                        spanGaps: true,
+                        fill: false
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: {
+                    mode: 'index',
+                    intersect: false
+                },
+                plugins: {
+                    legend: {
+                        position: 'top',
+                        labels: {
+                            usePointStyle: true,
+                            padding: 16,
+                            font: { size: 12, weight: '700' }
+                        }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y !== null ? ctx.parsed.y.toFixed(1) + ' °C' : '-'}`
+                        }
+                    },
+                    datalabels: {
+                        display: (ctx) => ctx.dataset.data[ctx.dataIndex] !== null,
+                        align: 'top',
+                        offset: 4,
+                        font: { size: 10, weight: '700' },
+                        color: (ctx) => ctx.dataset.borderColor,
+                        formatter: (val) => (val !== null && val !== undefined) ? Number(val).toFixed(1) : ''
+                    }
+                },
+                scales: {
+                    x: {
+                        title: {
+                            display: true,
+                            text: 'Jam Pembacaan (WIB)',
+                            font: { weight: '700', size: 12 }
+                        },
+                        grid: { color: '#f1f5f9' }
+                    },
+                    y: {
+                        beginAtZero: true,
+                        title: {
+                            display: true,
+                            text: 'Temperatur (°C)',
+                            font: { weight: '700', size: 12 }
+                        },
+                        grid: { color: '#e2e8f0' }
+                    }
+                }
+            }
+        });
+    }
+
+    // 2. Render Enclosed Flare Summary Table
+    const fTbody = document.getElementById('biogas-flare-tbody');
+    const fTfoot = document.getElementById('biogas-flare-tfoot');
+    const fmt1 = (v) => window.fmtBiogasNum(v, 1);
+
+    if (fTbody) {
+        const filledFlareSlots = slotsToDisplay.filter(s => {
+            const r = bySlot[s.order];
+            return r && (r.flare_pilot != null || r.flare_temp != null || r.flare_stack != null);
+        });
+
+        if (filledFlareSlots.length === 0) {
+            fTbody.innerHTML = '<tr><td colspan="7" style="padding: 18px; color: #94a3b8;">Belum ada data Temperature Enclosed Flare (Pilot, Flare, Stack) pada tanggal ini.</td></tr>';
+        } else {
+            fTbody.innerHTML = filledFlareSlots.map(s => {
+                const r = bySlot[s.order];
+                const diffFS = (r.flare_temp != null && r.flare_stack != null)
+                    ? (parseFloat(r.flare_temp) - parseFloat(r.flare_stack)).toFixed(1)
+                    : '-';
+                return `
+                    <tr>
+                        <td style="font-weight: 700;">${s.key}</td>
+                        <td>${r.shift || s.shiftHint}</td>
+                        <td style="background: #fffbeb; color: #b45309; font-weight: 700;">${fmt1(r.flare_pilot)}</td>
+                        <td style="background: #fef2f2; color: #b91c1c; font-weight: 700;">${fmt1(r.flare_temp)}</td>
+                        <td style="background: #eff6ff; color: #1d4ed8; font-weight: 700;">${fmt1(r.flare_stack)}</td>
+                        <td style="font-weight: 600; color: #334155;">${diffFS}</td>
+                        <td style="text-align: left;">${r.remarks ? r.remarks.replace(/</g, '&lt;') : '-'}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+    }
+
+    if (fTfoot) {
+        const st = stats || {};
+        const p = st.flare_pilot || {};
+        const f = st.flare_temp || {};
+        const s = st.flare_stack || {};
+        fTfoot.innerHTML = `
+            <tr>
+                <td colspan="2">Rata-rata (&deg;C)</td>
+                <td style="color: #b45309;">${fmt1(p.avg)}</td>
+                <td style="color: #b91c1c;">${fmt1(f.avg)}</td>
+                <td style="color: #1d4ed8;">${fmt1(s.avg)}</td>
+                <td colspan="2"></td>
+            </tr>
+            <tr>
+                <td colspan="2">Minimum (&deg;C)</td>
+                <td style="color: #b45309;">${fmt1(p.min)}</td>
+                <td style="color: #b91c1c;">${fmt1(f.min)}</td>
+                <td style="color: #1d4ed8;">${fmt1(s.min)}</td>
+                <td colspan="2"></td>
+            </tr>
+            <tr>
+                <td colspan="2">Maksimum (&deg;C)</td>
+                <td style="color: #b45309;">${fmt1(p.max)}</td>
+                <td style="color: #b91c1c;">${fmt1(f.max)}</td>
+                <td style="color: #1d4ed8;">${fmt1(s.max)}</td>
+                <td colspan="2"></td>
+            </tr>
+        `;
+    }
+};
+
+window.renderBiogasGasFlowChartAndTable = function(slotsToDisplay, bySlot, stats) {
+    const cap100 = window.BIOGAS_GAS_CAPACITY_100 || 1400;
+    const labels = slotsToDisplay.map(s => s.key);
+    const gasFlowData = slotsToDisplay.map(s => {
+        const r = bySlot[s.order];
+        return (r && r.gas_flow !== null && r.gas_flow !== undefined && r.gas_flow !== '') ? parseFloat(r.gas_flow) : null;
+    });
+    const methaneData = slotsToDisplay.map(s => {
+        const r = bySlot[s.order];
+        return (r && r.gas_methane !== null && r.gas_methane !== undefined && r.gas_methane !== '') ? parseFloat(r.gas_methane) : null;
+    });
+    const ref100Data = slotsToDisplay.map(() => cap100);
+
+    // 1. Render Chart.js Gas Flow Output Trend (Y Left: 0-1400 m3/h, Y Right: 0%-100%)
+    const canvas = document.getElementById('biogas-gas-flow-chart');
+    if (canvas && typeof Chart !== 'undefined') {
+        if (window.biogasGasFlowChart) {
+            window.biogasGasFlowChart.destroy();
+            window.biogasGasFlowChart = null;
+        }
+        if (window.ChartDataLabels) {
+            try { Chart.register(window.ChartDataLabels); } catch (e) {}
+        }
+
+        const ctx = canvas.getContext('2d');
+        const gradient = ctx && typeof ctx.createLinearGradient === 'function'
+            ? (() => {
+                const g = ctx.createLinearGradient(0, 0, 0, 340);
+                g.addColorStop(0, 'rgba(2, 132, 199, 0.28)');
+                g.addColorStop(1, 'rgba(2, 132, 199, 0.02)');
+                return g;
+            })()
+            : 'rgba(2, 132, 199, 0.14)';
+
+        // If any actual reading exceeds 1400, allow chart ceiling to expand gracefully in 140-step increments, otherwise fixed at 1400 (= 100%)
+        const maxVal = gasFlowData.reduce((m, v) => (v !== null && v > m ? v : m), 0);
+        const yMax = maxVal > cap100 ? Math.ceil(maxVal / 140) * 140 : cap100;
+        const y1Max = Math.round((yMax / cap100) * 100);
+
+        window.biogasGasFlowChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [
+                    {
+                        label: 'Gas Flow Output (m³/h)',
+                        data: gasFlowData,
+                        yAxisID: 'y',
+                        borderColor: '#0284c7',
+                        backgroundColor: gradient,
+                        pointBackgroundColor: '#0369a1',
+                        pointBorderColor: '#ffffff',
+                        pointBorderWidth: 2,
+                        pointRadius: 5.5,
+                        pointHoverRadius: 7.5,
+                        borderWidth: 3,
+                        tension: 0.25,
+                        spanGaps: true,
+                        fill: true,
+                        order: 2
+                    },
+                    {
+                        label: 'Methane CH₄ (%)',
+                        data: methaneData,
+                        yAxisID: 'y1',
+                        borderColor: '#16a34a',
+                        backgroundColor: 'rgba(22, 163, 74, 0.12)',
+                        pointBackgroundColor: '#15803d',
+                        pointBorderColor: '#ffffff',
+                        pointBorderWidth: 2,
+                        pointRadius: 4.5,
+                        pointHoverRadius: 6.5,
+                        borderWidth: 2.2,
+                        borderDash: [5, 4],
+                        tension: 0.25,
+                        spanGaps: true,
+                        fill: false,
+                        order: 1
+                    },
+                    {
+                        label: 'Kapasitas 100% (1.400 m³/h)',
+                        data: ref100Data,
+                        yAxisID: 'y',
+                        borderColor: '#dc2626',
+                        borderWidth: 1.8,
+                        borderDash: [7, 5],
+                        pointRadius: 0,
+                        pointHoverRadius: 0,
+                        fill: false,
+                        order: 0
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: {
+                    mode: 'index',
+                    intersect: false
+                },
+                plugins: {
+                    legend: {
+                        position: 'top',
+                        labels: {
+                            usePointStyle: true,
+                            padding: 16,
+                            font: { size: 12, weight: '700' }
+                        }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: (c) => {
+                                const val = c.parsed.y;
+                                if (val === null || val === undefined) return `${c.dataset.label}: -`;
+                                if (c.datasetIndex === 0) {
+                                    const pct = ((val / cap100) * 100).toFixed(1);
+                                    return `Gas Flow Output: ${val.toFixed(2)} m³/h (${pct}% dari 1.400 m³/h)`;
+                                }
+                                if (c.datasetIndex === 1) {
+                                    return `Methane CH₄: ${val.toFixed(2)} %`;
+                                }
+                                return `Kapasitas 100%: 1.400 m³/h`;
+                            }
+                        }
+                    },
+                    datalabels: {
+                        display: (c) => c.datasetIndex < 2 && c.dataset.data[c.dataIndex] !== null,
+                        align: (c) => c.datasetIndex === 0 ? 'top' : 'bottom',
+                        offset: 5,
+                        font: { size: 10, weight: '700' },
+                        color: (c) => c.dataset.borderColor,
+                        formatter: (val, c) => {
+                            if (val === null || val === undefined) return '';
+                            if (c.datasetIndex === 0) {
+                                const pct = ((val / cap100) * 100).toFixed(1);
+                                return `${Number(val.toFixed(1))} (${pct}%)`;
+                            }
+                            return `${Number(val.toFixed(1))}%`;
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        title: {
+                            display: true,
+                            text: 'Jam Pembacaan (WIB)',
+                            font: { weight: '700', size: 12 }
+                        },
+                        grid: { color: '#f1f5f9' }
+                    },
+                    y: {
+                        type: 'linear',
+                        position: 'left',
+                        min: 0,
+                        max: yMax,
+                        ticks: {
+                            stepSize: 140,
+                            callback: (v) => `${v} m³/h`
+                        },
+                        title: {
+                            display: true,
+                            text: 'Gas Flow Output (m³/h) — 100% = 1.400 m³/h',
+                            color: '#0369a1',
+                            font: { weight: '700', size: 12 }
+                        },
+                        grid: { color: '#e2e8f0' }
+                    },
+                    y1: {
+                        type: 'linear',
+                        position: 'right',
+                        min: 0,
+                        max: y1Max,
+                        ticks: {
+                            stepSize: 10,
+                            callback: (v) => `${v}%`
+                        },
+                        title: {
+                            display: true,
+                            text: 'Persentase Kapasitas & Methane (%)',
+                            color: '#15803d',
+                            font: { weight: '700', size: 12 }
+                        },
+                        grid: { drawOnChartArea: false }
+                    }
+                }
+            }
+        });
+    }
+
+    // 2. Render Gas Flow Summary Table
+    const gTbody = document.getElementById('biogas-gas-flow-tbody');
+    const gTfoot = document.getElementById('biogas-gas-flow-tfoot');
+    const fmt2 = (v) => window.fmtBiogasNum(v, 2);
+    const fmt3 = (v) => window.fmtBiogasNum(v, 3);
+
+    if (gTbody) {
+        const filledGasSlots = slotsToDisplay.filter(s => {
+            const r = bySlot[s.order];
+            return r && (r.gas_total_vol != null || r.gas_flow != null || r.gas_methane != null);
+        });
+
+        if (filledGasSlots.length === 0) {
+            gTbody.innerHTML = '<tr><td colspan="7" style="padding: 18px; color: #94a3b8;">Belum ada data Gas Flow Meter Biogas pada tanggal ini.</td></tr>';
+        } else {
+            gTbody.innerHTML = filledGasSlots.map(s => {
+                const r = bySlot[s.order];
+                const flowNum = (r.gas_flow !== null && r.gas_flow !== undefined && r.gas_flow !== '') ? parseFloat(r.gas_flow) : null;
+                const pct = (flowNum !== null && !isNaN(flowNum)) ? (flowNum / cap100) * 100 : null;
+                const barW = pct !== null ? Math.min(100, Math.max(0, pct)) : 0;
+                const barColor = pct === null ? '#cbd5e1' : (pct >= 85 ? '#16a34a' : (pct >= 50 ? '#0284c7' : '#f59e0b'));
+                const pctCell = pct !== null
+                    ? `<div style="display:flex; align-items:center; gap:8px; justify-content:center;">
+                            <div style="flex:1; max-width:95px; height:8px; background:#e2e8f0; border-radius:999px; overflow:hidden;">
+                                <div style="width:${barW.toFixed(1)}%; height:100%; background:${barColor}; border-radius:999px;"></div>
+                            </div>
+                            <span style="font-weight:700; color:${barColor}; min-width:44px; text-align:right;">${pct.toFixed(1)}%</span>
+                       </div>`
+                    : '-';
+
+                return `
+                    <tr>
+                        <td style="font-weight: 700;">${s.key}</td>
+                        <td>${r.shift || s.shiftHint}</td>
+                        <td style="background: #f0f9ff; color: #0f172a; font-weight: 600;">${fmt3(r.gas_total_vol)}</td>
+                        <td style="background: #eff6ff; color: #0369a1; font-weight: 800;">${fmt2(r.gas_flow)}</td>
+                        <td>${pctCell}</td>
+                        <td style="background: #f0fdf4; color: #15803d; font-weight: 700;">${fmt2(r.gas_methane)}</td>
+                        <td style="text-align: left;">${r.remarks ? r.remarks.replace(/</g, '&lt;') : '-'}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+    }
+
+    if (gTfoot) {
+        const st = stats || {};
+        const gf = st.gas_flow || {};
+        const gv = st.gas_total_vol || {};
+        const gm = st.gas_methane || {};
+        const pctStr = (v) => (v !== null && v !== undefined && !isNaN(v)) ? `${((v / cap100) * 100).toFixed(1)}%` : '-';
+        gTfoot.innerHTML = `
+            <tr>
+                <td colspan="2">Rata-rata</td>
+                <td>-</td>
+                <td style="color: #0369a1;">${fmt2(gf.avg)} m&sup3;/h</td>
+                <td style="color: #0369a1;">${pctStr(gf.avg)}</td>
+                <td style="color: #15803d;">${fmt2(gm.avg)} %</td>
+                <td></td>
+            </tr>
+            <tr>
+                <td colspan="2">Minimum</td>
+                <td>${fmt3(gv.start)}</td>
+                <td style="color: #0369a1;">${fmt2(gf.min)} m&sup3;/h</td>
+                <td style="color: #0369a1;">${pctStr(gf.min)}</td>
+                <td style="color: #15803d;">${fmt2(gm.min)} %</td>
+                <td style="text-align:left; font-size:0.74rem; color:#64748b;">Start Total Vol</td>
+            </tr>
+            <tr>
+                <td colspan="2">Maksimum</td>
+                <td>${fmt3(gv.stop)}</td>
+                <td style="color: #0369a1;">${fmt2(gf.max)} m&sup3;/h</td>
+                <td style="color: #0369a1;">${pctStr(gf.max)}</td>
+                <td style="color: #15803d;">${fmt2(gm.max)} %</td>
+                <td style="text-align:left; font-size:0.74rem; color:#64748b;">Stop Total Vol</td>
+            </tr>
+            <tr style="background: #dcfce7;">
+                <td colspan="2" style="color: #14532d;">Total Produksi Gas (Stop - Start)</td>
+                <td style="color: #14532d; font-size: 0.88rem;">${gv.diff !== null && gv.diff !== undefined ? fmt3(gv.diff) + ' m\u00B3' : '-'}</td>
+                <td colspan="4" style="text-align: left; font-size: 0.76rem; color: #166534;">Basis Kapasitas 100% = 1.400 m&sup3;/jam</td>
+            </tr>
+        `;
+    }
+};
+
+// --- INPUT / EDIT MODAL LOGIC ---
+
+window.openBiogasInputModal = function(slotOrder) {
+    const canInput = window.hasPermission
+        ? (window.hasPermission('biogas_plant', 'input') || window.hasPermission('biogas_plant', 'edit'))
+        : true;
+    if (!canInput) {
+        alert('Akses ditolak: Anda tidak memiliki otorisasi untuk input/edit data Biogas Plant.');
+        return;
+    }
+
+    const modal = document.getElementById('modal-biogas-input');
+    if (!modal) return;
+
+    const mainDate = (document.getElementById('bg-date') || {}).value || (window.getLocalDate ? window.getLocalDate() : new Date().toISOString().split('T')[0]);
+    const inDate = document.getElementById('bg-in-date');
+    const inSlot = document.getElementById('bg-in-slot');
+    if (inDate) inDate.value = mainDate;
+
+    if (slotOrder) {
+        if (inSlot) inSlot.value = String(slotOrder);
+    } else if (inSlot) {
+        // Pick first unfilled slot, or slot 1
+        const filledSet = new Set((window.biogasPlantData || []).map(r => parseInt(r.slot_order, 10)));
+        const firstEmpty = window.BIOGAS_TIME_SLOTS.find(s => !filledSet.has(s.order));
+        inSlot.value = String(firstEmpty ? firstEmpty.order : 1);
+    }
+
+    modal.style.display = 'flex';
+    window.loadBiogasSlotIntoModal();
+};
+
+window.closeBiogasInputModal = function() {
+    const modal = document.getElementById('modal-biogas-input');
+    if (modal) modal.style.display = 'none';
+};
+
+window.clearBiogasModalFields = function() {
+    const ids = [
+        'bg-ict-flow', 'bg-ict-vol',
+        'bg-ir1-flow', 'bg-ir1-vol',
+        'bg-ir2-flow', 'bg-ir2-vol',
+        'bg-rr1-flow', 'bg-rr1-vol',
+        'bg-rr2-flow', 'bg-rr2-vol',
+        'bg-gas-flow', 'bg-gas-vol', 'bg-gas-methane',
+        'bg-temp-ct-in', 'bg-temp-ct-out',
+        'bg-temp-pome-in', 'bg-temp-pome-out',
+        'bg-press-1', 'bg-press-2',
+        'bg-flare-pilot', 'bg-flare-temp', 'bg-flare-stack',
+        'bg-remarks'
+    ];
+    ids.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.value = '';
+            el.classList.remove('bg-input-error', 'bg-input-warn');
+        }
+    });
+    const resetCb = document.getElementById('bg-allow-meter-reset');
+    if (resetCb) resetCb.checked = false;
+};
+
+window.getBiogasPrevMeterBaseline = function(slotOrder, volField) {
+    const todayRows = Array.isArray(window.biogasModalDateRows) ? window.biogasModalDateRows : [];
+    const prevRows = Array.isArray(window.biogasModalPrevDayRows) ? window.biogasModalPrevDayRows : [];
+
+    let best = null;
+    // Check earlier slots on the same date first
+    todayRows
+        .filter(r => parseInt(r.slot_order, 10) < slotOrder)
+        .sort((a, b) => parseInt(a.slot_order, 10) - parseInt(b.slot_order, 10))
+        .forEach(r => {
+            if (r[volField] !== null && r[volField] !== undefined && r[volField] !== '' && !isNaN(parseFloat(r[volField]))) {
+                best = {
+                    vol: parseFloat(r[volField]),
+                    idx: parseInt(r.slot_order, 10),
+                    label: r.time_slot || (`Slot ${r.slot_order}`)
+                };
+            }
+        });
+
+    if (best) return best;
+
+    // Fallback to previous day's latest reading (slot_order < 13, e.g. 05.00 = slot 12)
+    prevRows
+        .filter(r => parseInt(r.slot_order, 10) < 13)
+        .sort((a, b) => parseInt(a.slot_order, 10) - parseInt(b.slot_order, 10))
+        .forEach(r => {
+            if (r[volField] !== null && r[volField] !== undefined && r[volField] !== '' && !isNaN(parseFloat(r[volField]))) {
+                best = {
+                    vol: parseFloat(r[volField]),
+                    idx: parseInt(r.slot_order, 10) - 12,
+                    label: `Kemarin ${r.time_slot || ''}`.trim()
+                };
+            }
+        });
+
+    return best;
+};
+
+window.BIOGAS_SAFETY_LIMITS = {
+    MAX_LIQUID_FLOW: 80,   // m3/h (~80 ton/jam) untuk 5 flowmeter liquid (CT, Reactor 1/2, Recirc 1/2)
+    MAX_GAS_FLOW: 2500,    // m3/h untuk Gas Flow Meter Biogas (normal operasi ~400-1200 m3/h)
+    MAX_METHANE: 100,
+    WARN_METHANE_MIN: 40,
+    WARN_METHANE_MAX: 75,
+    MAX_LIQUID_TEMP: 120,
+    MAX_PRESSURE: 15,
+    WARN_PRESSURE: 5,
+    MAX_FLARE_TEMP: 1500,
+    WARN_FLARE_MIN: 500,
+    WARN_FLARE_MAX: 1150
+};
+
+window.getBiogasNextMeterReading = function(slotOrder, volField) {
+    const todayRows = Array.isArray(window.biogasModalDateRows) ? window.biogasModalDateRows : [];
+    const nextRows = todayRows
+        .filter(r => parseInt(r.slot_order, 10) > slotOrder)
+        .sort((a, b) => parseInt(a.slot_order, 10) - parseInt(b.slot_order, 10));
+    for (const r of nextRows) {
+        if (r[volField] !== null && r[volField] !== undefined && r[volField] !== '' && !isNaN(parseFloat(r[volField]))) {
+            return {
+                vol: parseFloat(r[volField]),
+                idx: parseInt(r.slot_order, 10),
+                label: r.time_slot || (`Slot ${r.slot_order}`)
+            };
+        }
+    }
+    return null;
+};
+
+window.recalcBiogasModalAutoFlows = function() {
+    window.validateBiogasModalSafety();
+};
+
+window.validateBiogasModalSafety = function() {
+    const slotOrder = parseInt((document.getElementById('bg-in-slot') || {}).value, 10) || 1;
+    const allowResetCb = document.getElementById('bg-allow-meter-reset');
+    const allowResetChecked = !!(allowResetCb && allowResetCb.checked);
+    const remarksText = ((document.getElementById('bg-remarks') || {}).value || '').trim();
+    const allowResetValid = allowResetChecked && remarksText.length >= 3;
+    const L = window.BIOGAS_SAFETY_LIMITS;
+
+    const errors = [];
+    const warnings = [];
+
+    // Clear previous field highlights
+    const allIds = [
+        'bg-ict-vol', 'bg-ict-flow', 'bg-ir1-vol', 'bg-ir1-flow', 'bg-ir2-vol', 'bg-ir2-flow',
+        'bg-rr1-vol', 'bg-rr1-flow', 'bg-rr2-vol', 'bg-rr2-flow', 'bg-gas-vol', 'bg-gas-flow',
+        'bg-gas-methane', 'bg-temp-ct-in', 'bg-temp-ct-out', 'bg-temp-pome-in', 'bg-temp-pome-out',
+        'bg-press-1', 'bg-press-2', 'bg-flare-pilot', 'bg-flare-temp', 'bg-flare-stack', 'bg-remarks'
+    ];
+    allIds.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.remove('bg-input-error', 'bg-input-warn');
+    });
+
+    const markErr = (id, msg) => {
+        const el = document.getElementById(id);
+        if (el) { el.classList.remove('bg-input-warn'); el.classList.add('bg-input-error'); }
+        errors.push(msg);
+    };
+    const markWarn = (id, msg) => {
+        const el = document.getElementById(id);
+        if (el && !el.classList.contains('bg-input-error')) el.classList.add('bg-input-warn');
+        warnings.push(msg);
+    };
+    const parseInput = (id) => {
+        const el = document.getElementById(id);
+        if (!el) return NaN;
+        const raw = String(el.value).trim().replace(',', '.');
+        return raw === '' ? NaN : parseFloat(raw);
+    };
+
+    if (allowResetChecked && remarksText.length < 3) {
+        markErr('bg-remarks', 'Mode Reset Flowmeter aktif — wajib mengisi alasan penggantian/reset meteran pada kolom Remarks.');
+    }
+
+    // 1. Validate 6 Flowmeters (Total Vol monotonic check + Auto Flow max limit)
+    const mappings = [
+        { volId: 'bg-ict-vol', flowId: 'bg-ict-flow', hintId: 'bg-ict-prev-hint', volField: 'ict_total_vol', label: 'Inlet Cooling Tower', maxFlow: L.MAX_LIQUID_FLOW, isLiquid: true },
+        { volId: 'bg-ir1-vol', flowId: 'bg-ir1-flow', hintId: 'bg-ir1-prev-hint', volField: 'ir1_total_vol', label: 'Inlet Reactor 1', maxFlow: L.MAX_LIQUID_FLOW, isLiquid: true },
+        { volId: 'bg-ir2-vol', flowId: 'bg-ir2-flow', hintId: 'bg-ir2-prev-hint', volField: 'ir2_total_vol', label: 'Inlet Reactor 2', maxFlow: L.MAX_LIQUID_FLOW, isLiquid: true },
+        { volId: 'bg-rr1-vol', flowId: 'bg-rr1-flow', hintId: 'bg-rr1-prev-hint', volField: 'rr1_total_vol', label: 'Recirculation Reactor 1', maxFlow: L.MAX_LIQUID_FLOW, isLiquid: true },
+        { volId: 'bg-rr2-vol', flowId: 'bg-rr2-flow', hintId: 'bg-rr2-prev-hint', volField: 'rr2_total_vol', label: 'Recirculation Reactor 2', maxFlow: L.MAX_LIQUID_FLOW, isLiquid: true },
+        { volId: 'bg-gas-vol', flowId: 'bg-gas-flow', hintId: 'bg-gas-prev-hint', volField: 'gas_total_vol', label: 'Gas Flow Meter Biogas', maxFlow: L.MAX_GAS_FLOW, isLiquid: false }
+    ];
+
+    mappings.forEach(m => {
+        const flowEl = document.getElementById(m.flowId);
+        const hintEl = document.getElementById(m.hintId);
+        const prev = window.getBiogasPrevMeterBaseline(slotOrder, m.volField);
+        const next = window.getBiogasNextMeterReading(slotOrder, m.volField);
+        const curVol = parseInput(m.volId);
+
+        if (!isNaN(curVol) && curVol < 0) {
+            if (flowEl) flowEl.value = '';
+            markErr(m.volId, `${m.label}: Total Vol tidak boleh bernilai negatif (${curVol}).`);
+            if (hintEl) hintEl.innerHTML = '<span style="color:#dc2626; font-weight:700;">Nilai negatif tidak diizinkan!</span>';
+            return;
+        }
+
+        if (prev) {
+            const hoursDiff = (slotOrder - prev.idx) * 2;
+            if (!isNaN(curVol) && hoursDiff > 0) {
+                const diffVol = curVol - prev.vol;
+                if (diffVol < 0) {
+                    if (flowEl) flowEl.value = allowResetValid ? 'RESET' : 'ERROR';
+                    if (!allowResetValid) {
+                        markErr(m.volId, `${m.label}: Total Vol (${curVol} m\u00B3) lebih rendah dari sebelumnya (${prev.label}: ${prev.vol} m\u00B3).`);
+                        const fEl = document.getElementById(m.flowId);
+                        if (fEl) fEl.classList.add('bg-input-error');
+                        if (hintEl) hintEl.innerHTML = `<span style="color:#dc2626; font-weight:700;"><i class="fa-solid fa-circle-xmark"></i> Lebih rendah dari ${prev.label} (${prev.vol} m\u00B3)!</span>`;
+                    } else {
+                        markWarn(m.volId, `${m.label}: Reset flowmeter dari ${prev.vol} m\u00B3 ke ${curVol} m\u00B3.`);
+                        if (hintEl) hintEl.innerHTML = `<span style="color:#b45309; font-weight:700;"><i class="fa-solid fa-rotate-left"></i> Mode Reset aktif (sebelumnya ${prev.vol} m\u00B3)</span>`;
+                    }
+                } else {
+                    const autoFlow = Number((diffVol / hoursDiff).toFixed(2));
+                    if (flowEl) flowEl.value = autoFlow;
+                    if (autoFlow > m.maxFlow) {
+                        const unitHint = m.isLiquid ? ` (${m.maxFlow} ton/jam)` : '';
+                        markErr(m.volId, `${m.label}: Flow otomatis ${autoFlow} m\u00B3/h melebihi batas maksimum ${m.maxFlow} m\u00B3/h${unitHint}! Cek kemungkinan salah ketik / kelebihan digit.`);
+                        const fEl = document.getElementById(m.flowId);
+                        if (fEl) fEl.classList.add('bg-input-error');
+                        if (hintEl) hintEl.innerHTML = `<span style="color:#dc2626; font-weight:700;"><i class="fa-solid fa-triangle-exclamation"></i> Flow ${autoFlow} m\u00B3/h &gt; maks ${m.maxFlow} m\u00B3/h! (Prev ${prev.label}: ${prev.vol})</span>`;
+                    } else if (!m.isLiquid && autoFlow > (window.BIOGAS_GAS_CAPACITY_100 || 1400)) {
+                        const pctCap = ((autoFlow / (window.BIOGAS_GAS_CAPACITY_100 || 1400)) * 100).toFixed(1);
+                        markWarn(m.volId, `${m.label}: Flow otomatis ${autoFlow} m\u00B3/h (${pctCap}%) melebihi kapasitas nominal 100% (1.400 m\u00B3/h). Pastikan pembacaan Total Vol sudah benar.`);
+                        if (hintEl) hintEl.innerHTML = `<span style="color:#b45309; font-weight:700;">Prev (${prev.label}): ${prev.vol} | Flow ${autoFlow} m\u00B3/h (${pctCap}% &gt; 100%)</span>`;
+                    } else if (autoFlow === 0) {
+                        markWarn(m.volId, `${m.label}: Flow = 0 m\u00B3/h (Total Vol sama persis dengan ${prev.label}: ${prev.vol} m\u00B3 — pastikan pompa memang stop).`);
+                        if (hintEl) hintEl.innerHTML = `<span style="color:#b45309;">Prev (${prev.label}): ${prev.vol} | Selisih 0 m\u00B3 (Flow 0 m\u00B3/h)</span>`;
+                    } else {
+                        if (hintEl) hintEl.textContent = `Prev (${prev.label}): ${prev.vol} | +${Number(diffVol.toFixed(3))} m\u00B3 / ${hoursDiff} jam`;
+                    }
+                }
+            } else {
+                if (flowEl) flowEl.value = '';
+                if (hintEl) hintEl.textContent = `Prev (${prev.label}): ${prev.vol} m\u00B3 (\u0394 ${hoursDiff} jam)`;
+            }
+        } else {
+            if (flowEl) flowEl.value = '';
+            if (hintEl) hintEl.textContent = 'Belum ada pembacaan sebelumnya (Baseline / Start)';
+        }
+
+        // Also check against next reading on the same day if editing an earlier slot
+        if (!isNaN(curVol) && next) {
+            const hoursNext = (next.idx - slotOrder) * 2;
+            const diffNext = next.vol - curVol;
+            if (diffNext < 0 && !allowResetValid) {
+                markErr(m.volId, `${m.label}: Total Vol (${curVol} m\u00B3) lebih besar dari pembacaan sesudahnya (${next.label}: ${next.vol} m\u00B3).`);
+            } else if (diffNext >= 0 && hoursNext > 0) {
+                const nextFlow = Number((diffNext / hoursNext).toFixed(2));
+                if (nextFlow > m.maxFlow) {
+                    markErr(m.volId, `${m.label}: Nilai ini menyebabkan Flow jam ${next.label} melonjak ke ${nextFlow} m\u00B3/h (melebihi batas ${m.maxFlow} m\u00B3/h).`);
+                }
+            }
+        }
+    });
+
+    // 2. Validate Methane (%)
+    const methane = parseInput('bg-gas-methane');
+    if (!isNaN(methane)) {
+        if (methane < 0 || methane > L.MAX_METHANE) {
+            markErr('bg-gas-methane', `Methane (${methane}%) harus di antara 0% sampai 100%.`);
+        } else if (methane < L.WARN_METHANE_MIN || methane > L.WARN_METHANE_MAX) {
+            markWarn('bg-gas-methane', `Methane (${methane}%) di luar kisaran normal biogas (${L.WARN_METHANE_MIN}% – ${L.WARN_METHANE_MAX}%). Pastikan angka & tanda desimal sudah benar.`);
+        }
+    }
+
+    // 3. Validate Temperatures (Cooling Tower & Air POME)
+    const tempFields = [
+        ['bg-temp-ct-in', 'Temp Cooling Tower In'],
+        ['bg-temp-ct-out', 'Temp Cooling Tower Out'],
+        ['bg-temp-pome-in', 'Temp Air POME In'],
+        ['bg-temp-pome-out', 'Temp Air POME Out']
+    ];
+    tempFields.forEach(([id, lbl]) => {
+        const v = parseInput(id);
+        if (!isNaN(v)) {
+            if (v < 0 || v > L.MAX_LIQUID_TEMP) {
+                markErr(id, `${lbl} (${v}\u00B0C) di luar batas fisik wajar (0 – ${L.MAX_LIQUID_TEMP}\u00B0C).`);
+            }
+        }
+    });
+    const ctIn = parseInput('bg-temp-ct-in'), ctOut = parseInput('bg-temp-ct-out');
+    if (!isNaN(ctIn) && !isNaN(ctOut) && ctOut > ctIn) {
+        markWarn('bg-temp-ct-out', `Temp Cooling Tower Out (${ctOut}\u00B0C) lebih tinggi dari In (${ctIn}\u00B0C) — cek apakah angka tertukar.`);
+    }
+    const pomeIn = parseInput('bg-temp-pome-in'), pomeOut = parseInput('bg-temp-pome-out');
+    if (!isNaN(pomeIn) && !isNaN(pomeOut) && pomeOut > pomeIn) {
+        markWarn('bg-temp-pome-out', `Temp Air POME Out (${pomeOut}\u00B0C) lebih tinggi dari In (${pomeIn}\u00B0C) — cek apakah angka tertukar.`);
+    }
+
+    // 4. Validate Tekanan Pompa Resirkulasi (Bar)
+    [['bg-press-1', 'Tekanan Pompa Bar (I)'], ['bg-press-2', 'Tekanan Pompa Bar (II)']].forEach(([id, lbl]) => {
+        const v = parseInput(id);
+        if (!isNaN(v)) {
+            if (v < 0 || v > L.MAX_PRESSURE) {
+                markErr(id, `${lbl} (${v} Bar) di luar batas aman (0 – ${L.MAX_PRESSURE} Bar). Cek kemungkinan lupa titik desimal (misal 1.32 bukan 132).`);
+            } else if (v > L.WARN_PRESSURE) {
+                markWarn(id, `${lbl} (${v} Bar) cukup tinggi (> ${L.WARN_PRESSURE} Bar). Pastikan angka sudah benar.`);
+            }
+        }
+    });
+
+    // 5. Validate Temperature Enclosed Flare (Pilot, Flare, Stack)
+    const pilot = parseInput('bg-flare-pilot');
+    const flare = parseInput('bg-flare-temp');
+    const stack = parseInput('bg-flare-stack');
+    [['bg-flare-pilot', 'Enclosed Flare Pilot', pilot], ['bg-flare-temp', 'Enclosed Flare', flare], ['bg-flare-stack', 'Enclosed Flare Stack', stack]].forEach(([id, lbl, v]) => {
+        if (!isNaN(v) && (v < 0 || v > L.MAX_FLARE_TEMP)) {
+            markErr(id, `Temp ${lbl} (${v}\u00B0C) di luar batas wajar (0 – ${L.MAX_FLARE_TEMP}\u00B0C). Cek kemungkinan salah ketik desimal.`);
+        }
+    });
+    if (!isNaN(flare) && flare >= 0 && flare <= L.MAX_FLARE_TEMP) {
+        if (flare > 0 && flare < L.WARN_FLARE_MIN) {
+            markWarn('bg-flare-temp', `Temp Enclosed Flare (${flare}\u00B0C) di bawah ${L.WARN_FLARE_MIN}\u00B0C (pembakaran rendah).`);
+        } else if (flare > L.WARN_FLARE_MAX) {
+            markWarn('bg-flare-temp', `Temp Enclosed Flare (${flare}\u00B0C) sangat tinggi (> ${L.WARN_FLARE_MAX}\u00B0C).`);
+        }
+    }
+    if (!isNaN(pilot) && !isNaN(flare) && pilot > flare && flare > 0) {
+        markWarn('bg-flare-pilot', `Temp Pilot (${pilot}\u00B0C) lebih tinggi dari Temp Flare (${flare}\u00B0C) — pastikan kolom tidak tertukar.`);
+    }
+
+    // Render Live Safety Summary Banner
+    const box = document.getElementById('bg-safety-summary');
+    const btnSave = document.getElementById('btn-save-biogas');
+    const btnNext = document.getElementById('btn-save-biogas-next');
+
+    if (box) {
+        if (errors.length > 0) {
+            box.style.display = 'block';
+            box.className = 'bg-safety-box bg-safety-error';
+            box.innerHTML = `
+                <div style="font-weight: 800; margin-bottom: 5px;"><i class="fa-solid fa-shield-halved"></i> SAFETY BLOCK — Data Tidak Dapat Disimpan (${errors.length} Kesalahan):</div>
+                <ul style="margin: 0; padding-left: 18px;">
+                    ${errors.map(e => `<li>${e}</li>`).join('')}
+                </ul>
+            `;
+        } else if (warnings.length > 0) {
+            box.style.display = 'block';
+            box.className = 'bg-safety-box bg-safety-warn';
+            box.innerHTML = `
+                <div style="font-weight: 800; margin-bottom: 5px;"><i class="fa-solid fa-triangle-exclamation"></i> PERINGATAN OPERASIONAL (${warnings.length} Catatan — Mohon Periksa Kembali):</div>
+                <ul style="margin: 0; padding-left: 18px;">
+                    ${warnings.map(w => `<li>${w}</li>`).join('')}
+                </ul>
+            `;
+        } else {
+            box.style.display = 'none';
+            box.innerHTML = '';
+        }
+    }
+
+    if (btnSave) btnSave.style.opacity = errors.length > 0 ? '0.6' : '1';
+    if (btnNext) btnNext.style.opacity = errors.length > 0 ? '0.6' : '1';
+
+    return { errors, warnings, allowResetValid };
+};
+
+window.loadBiogasSlotIntoModal = async function() {
+    const dateVal = (document.getElementById('bg-in-date') || {}).value;
+    const slotOrder = parseInt((document.getElementById('bg-in-slot') || {}).value, 10) || 1;
+    const slotMeta = window.BIOGAS_TIME_SLOTS.find(s => s.order === slotOrder) || window.BIOGAS_TIME_SLOTS[0];
+    const shiftEl = document.getElementById('bg-in-shift');
+    const statusBanner = document.getElementById('bg-modal-status-banner');
+    const mill = window.getBiogasActiveMill();
+
+    window.clearBiogasModalFields();
+    if (shiftEl) shiftEl.value = slotMeta.shiftHint;
+
+    // Fetch all rows of the selected date (unfiltered by shift) + previous date for accurate auto-flow baseline
+    let dateRows = [];
+    let prevDayRows = [];
+    if (dateVal) {
+        try {
+            const dObj = new Date(dateVal + 'T00:00:00Z');
+            let prevDateStr = '';
+            if (!isNaN(dObj.getTime())) {
+                dObj.setUTCDate(dObj.getUTCDate() - 1);
+                prevDateStr = dObj.toISOString().split('T')[0];
+            }
+            const [resCur, resPrev] = await Promise.all([
+                fetch(`${API_URL}/biogas-plant/${encodeURIComponent(mill)}/${encodeURIComponent(dateVal)}`),
+                prevDateStr ? fetch(`${API_URL}/biogas-plant/${encodeURIComponent(mill)}/${encodeURIComponent(prevDateStr)}`) : Promise.resolve(null)
+            ]);
+            if (resCur && resCur.ok) {
+                const d = await resCur.json();
+                dateRows = Array.isArray(d) ? d : [];
+            }
+            if (resPrev && resPrev.ok) {
+                const dp = await resPrev.json();
+                prevDayRows = Array.isArray(dp) ? dp : [];
+            }
+        } catch (e) {
+            dateRows = Array.isArray(window.biogasPlantData) ? window.biogasPlantData : [];
+        }
+    }
+    window.biogasModalDateRows = dateRows;
+    window.biogasModalPrevDayRows = prevDayRows;
+
+    const existing = dateRows.find(r => parseInt(r.slot_order, 10) === slotOrder) || null;
+
+    if (existing) {
+        const setVal = (id, v) => {
+            const el = document.getElementById(id);
+            if (el) el.value = (v !== null && v !== undefined) ? v : '';
+        };
+        if (shiftEl && existing.shift) shiftEl.value = existing.shift;
+        setVal('bg-ict-vol', existing.ict_total_vol);
+        setVal('bg-ir1-vol', existing.ir1_total_vol);
+        setVal('bg-ir2-vol', existing.ir2_total_vol);
+        setVal('bg-rr1-vol', existing.rr1_total_vol);
+        setVal('bg-rr2-vol', existing.rr2_total_vol);
+        setVal('bg-gas-vol', existing.gas_total_vol);
+        setVal('bg-gas-methane', existing.gas_methane);
+        setVal('bg-temp-ct-in', existing.temp_ct_in);
+        setVal('bg-temp-ct-out', existing.temp_ct_out);
+        setVal('bg-temp-pome-in', existing.temp_pome_in);
+        setVal('bg-temp-pome-out', existing.temp_pome_out);
+        setVal('bg-press-1', existing.press_pump_1);
+        setVal('bg-press-2', existing.press_pump_2);
+        setVal('bg-flare-pilot', existing.flare_pilot);
+        setVal('bg-flare-temp', existing.flare_temp);
+        setVal('bg-flare-stack', existing.flare_stack);
+        setVal('bg-remarks', existing.remarks);
+
+        if (statusBanner) {
+            statusBanner.innerHTML = `<i class="fa-solid fa-pen-to-square"></i> Mode Edit: Data Jam ${slotMeta.key} sudah tersimpan sebelumnya${existing.operator_name ? ` (Operator: ${existing.operator_name})` : ''}.`;
+            statusBanner.style.color = '#0369a1';
+        }
+    } else if (statusBanner) {
+        statusBanner.innerHTML = `<i class="fa-solid fa-circle-plus"></i> Mode Input Baru untuk Jam ${slotMeta.key}.`;
+        statusBanner.style.color = '#15803d';
+    }
+
+    window.recalcBiogasModalAutoFlows();
+};
+
+window.saveBiogasPlantData = async function(advanceNextSlot) {
+    const dateVal = (document.getElementById('bg-in-date') || {}).value;
+    const slotOrder = parseInt((document.getElementById('bg-in-slot') || {}).value, 10);
+    const slotMeta = window.BIOGAS_TIME_SLOTS.find(s => s.order === slotOrder) || window.BIOGAS_TIME_SLOTS[0];
+    const shiftVal = (document.getElementById('bg-in-shift') || {}).value || slotMeta.shiftHint;
+    const mill = window.getBiogasActiveMill();
+
+    if (!dateVal) {
+        alert('Tanggal laporan wajib diisi.');
+        return;
+    }
+
+    // Run 2-Tier Safety Validation before saving
+    const check = window.validateBiogasModalSafety();
+    if (check.errors.length > 0) {
+        alert('SAFETY BLOCK — Data ditolak karena tidak valid:\n\n• ' + check.errors.join('\n• ') + '\n\nMohon perbaiki angka inputan terlebih dahulu.');
+        return;
+    }
+    if (check.warnings.length > 0) {
+        const proceed = confirm('PERINGATAN OPERASIONAL:\n\n• ' + check.warnings.join('\n• ') + '\n\nApakah Anda yakin angka di atas sudah benar dan ingin tetap menyimpan?');
+        if (!proceed) return;
+    }
+
+    const gVal = (id) => {
+        const el = document.getElementById(id);
+        return el ? el.value.trim() : '';
+    };
+
+    const payload = {
+        mill,
+        date: dateVal,
+        shift: shiftVal,
+        slot_order: slotOrder,
+        time_slot: slotMeta.key,
+        allow_meter_reset: check.allowResetValid,
+        ict_flow: gVal('bg-ict-flow'),
+        ict_total_vol: gVal('bg-ict-vol'),
+        ir1_flow: gVal('bg-ir1-flow'),
+        ir1_total_vol: gVal('bg-ir1-vol'),
+        ir2_flow: gVal('bg-ir2-flow'),
+        ir2_total_vol: gVal('bg-ir2-vol'),
+        rr1_flow: gVal('bg-rr1-flow'),
+        rr1_total_vol: gVal('bg-rr1-vol'),
+        rr2_flow: gVal('bg-rr2-flow'),
+        rr2_total_vol: gVal('bg-rr2-vol'),
+        gas_flow: gVal('bg-gas-flow'),
+        gas_total_vol: gVal('bg-gas-vol'),
+        gas_methane: gVal('bg-gas-methane'),
+        temp_ct_in: gVal('bg-temp-ct-in'),
+        temp_ct_out: gVal('bg-temp-ct-out'),
+        temp_pome_in: gVal('bg-temp-pome-in'),
+        temp_pome_out: gVal('bg-temp-pome-out'),
+        press_pump_1: gVal('bg-press-1'),
+        press_pump_2: gVal('bg-press-2'),
+        flare_pilot: gVal('bg-flare-pilot'),
+        flare_temp: gVal('bg-flare-temp'),
+        flare_stack: gVal('bg-flare-stack'),
+        remarks: gVal('bg-remarks'),
+        operator_name: (window.currentUser && window.currentUser.username) ? window.currentUser.username : ''
+    };
+
+    const btnSave = document.getElementById('btn-save-biogas');
+    const btnNext = document.getElementById('btn-save-biogas-next');
+    if (btnSave) btnSave.disabled = true;
+    if (btnNext) btnNext.disabled = true;
+
+    try {
+        const res = await fetch(`${API_URL}/biogas-plant`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            throw new Error(data.error || 'Gagal menyimpan data Biogas Plant');
+        }
+
+        // Sync main date filter to saved date
+        const mainDateEl = document.getElementById('bg-date');
+        if (mainDateEl) mainDateEl.value = dateVal;
+        await window.loadBiogasPlantData();
+
+        if (advanceNextSlot && slotOrder < 13) {
+            const inSlot = document.getElementById('bg-in-slot');
+            if (inSlot) inSlot.value = String(slotOrder + 1);
+            await window.loadBiogasSlotIntoModal();
+            const statusBanner = document.getElementById('bg-modal-status-banner');
+            if (statusBanner) {
+                statusBanner.innerHTML = `<i class="fa-solid fa-circle-check"></i> Data Jam ${slotMeta.key} tersimpan! Silakan lanjut input Jam ${(window.BIOGAS_TIME_SLOTS[slotOrder] || {}).key || ''}.`;
+                statusBanner.style.color = '#15803d';
+            }
+        } else {
+            window.closeBiogasInputModal();
+        }
+    } catch (err) {
+        console.error('Error saving Biogas Plant data:', err);
+        alert('Gagal menyimpan data: ' + err.message);
+    } finally {
+        if (btnSave) btnSave.disabled = false;
+        if (btnNext) btnNext.disabled = false;
+    }
+};
+
+window.deleteBiogasPlantRow = async function(id) {
+    if (!confirm('Hapus data Biogas Plant untuk jam ini?')) return;
+    try {
+        const res = await fetch(`${API_URL}/biogas-plant/${id}`, { method: 'DELETE' });
+        if (!res.ok) throw new Error('Gagal menghapus data');
+        await window.loadBiogasPlantData();
+    } catch (err) {
+        alert('Error: ' + err.message);
+    }
+};
+
+// --- PRINT HELPER ---
+
+window.printBiogasDailyReport = function() {
+    const area = document.getElementById('biogas-rekap-print-area');
+    if (!area) return;
+    const mill = window.getBiogasActiveMill();
+    const dateVal = (document.getElementById('bg-date') || {}).value || '';
+    const w = window.open('', '_blank', 'width=1300,height=800');
+    if (!w) {
+        alert('Pop-up diblokir browser. Izinkan pop-up untuk mencetak laporan.');
+        return;
+    }
+    w.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Laporan Harian Biogas Plant - ${mill} (${dateVal})</title>
+            <style>
+                @page { size: landscape; margin: 8mm; }
+                body { font-family: Arial, sans-serif; color: #000; margin: 0; padding: 6px; }
+                table { width: 100%; border-collapse: collapse; font-size: 9px; }
+                th, td { border: 1px solid #000; padding: 3px 4px; text-align: center; }
+                thead tr:first-child th { background: #e2e8f0 !important; color: #000 !important; font-weight: bold; }
+                thead tr:nth-child(2) th { background: #f8fafc !important; color: #000 !important; font-weight: bold; white-space: nowrap; }
+                tfoot td { background: #f1f5f9 !important; font-weight: bold; }
+                .no-print { display: none !important; }
+                .bg-table-wrap { overflow: visible !important; border: none !important; }
+                .bg-report-table { min-width: 0 !important; width: 100% !important; }
+                .bg-sig-wrap {
+                    margin-top: 20px;
+                    page-break-inside: avoid;
+                    break-inside: avoid;
+                }
+                .bg-sig-table {
+                    width: 100%;
+                    border-collapse: collapse;
+                    font-size: 10px;
+                    table-layout: fixed;
+                }
+                .bg-sig-table th, .bg-sig-table td {
+                    border: 1px solid #000;
+                    text-align: center;
+                    vertical-align: middle;
+                    padding: 5px 6px;
+                }
+                .bg-sig-table th {
+                    background: #f1f5f9 !important;
+                    font-weight: bold;
+                    font-size: 9.5px;
+                }
+                .bg-sig-space {
+                    height: 58px;
+                    vertical-align: bottom !important;
+                    padding-bottom: 6px !important;
+                }
+                .bg-sig-role {
+                    font-size: 8.5px;
+                    color: #334155;
+                    margin-top: 2px;
+                }
+            </style>
+        </head>
+        <body>
+            ${area.innerHTML}
+            <div class="bg-sig-wrap">
+                <table class="bg-sig-table">
+                    <thead>
+                        <tr>
+                            <th colspan="3">Dilaporkan Oleh (Operator Biogas)</th>
+                            <th>Diperiksa Oleh</th>
+                            <th>Disetujui Oleh</th>
+                        </tr>
+                        <tr>
+                            <th>Operator 1 (Shift 1)</th>
+                            <th>Operator 2 (Shift 2)</th>
+                            <th>Operator 3 (Shift 3)</th>
+                            <th>Supervisor</th>
+                            <th>Manager</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td class="bg-sig-space">
+                                <div>( ........................................ )</div>
+                                <div class="bg-sig-role">Nama &amp; Tanda Tangan</div>
+                            </td>
+                            <td class="bg-sig-space">
+                                <div>( ........................................ )</div>
+                                <div class="bg-sig-role">Nama &amp; Tanda Tangan</div>
+                            </td>
+                            <td class="bg-sig-space">
+                                <div>( ........................................ )</div>
+                                <div class="bg-sig-role">Nama &amp; Tanda Tangan</div>
+                            </td>
+                            <td class="bg-sig-space">
+                                <div>( ........................................ )</div>
+                                <div class="bg-sig-role">Supervisor Mill</div>
+                            </td>
+                            <td class="bg-sig-space">
+                                <div>( ........................................ )</div>
+                                <div class="bg-sig-role">Manager Mill</div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <script>
+                window.onload = function() {
+                    window.focus();
+                    window.print();
+                    setTimeout(function() { window.close(); }, 400);
+                };
+            </script>
+        </body>
+        </html>
+    `);
+    w.document.close();
+};
+
+// --- SAVE SOURCE DATA TO EXCEL (.xlsx) ---
+
+window.getSuggestedBiogasFileName = function(mill, startDate, endDate) {
+    const cleanMill = (mill || 'Biogas_Plant').replace(/[^a-zA-Z0-9]+/g, '_');
+    const datePart = (startDate === endDate) ? startDate : `${startDate}_sd_${endDate}`;
+    return `Source_Data_Biogas_Plant_${cleanMill}_${datePart}`;
+};
+
+window.openBiogasExportModal = function() {
+    const modal = document.getElementById('modal-biogas-export');
+    if (!modal) return;
+    const curDate = (document.getElementById('bg-date') || {}).value || (window.getLocalDate ? window.getLocalDate() : new Date().toISOString().split('T')[0]);
+    const startEl = document.getElementById('ebg-start-date');
+    const endEl = document.getElementById('ebg-end-date');
+    const shiftEl = document.getElementById('ebg-shift');
+    const fileEl = document.getElementById('ebg-filename');
+
+    if (startEl) startEl.value = curDate;
+    if (endEl) endEl.value = curDate;
+    if (shiftEl) shiftEl.value = (document.getElementById('bg-shift-filter') || {}).value || 'all';
+    if (fileEl) {
+        delete fileEl.dataset.userEdited;
+        fileEl.value = window.getSuggestedBiogasFileName(window.getBiogasActiveMill(), curDate, curDate);
+    }
+
+    modal.style.display = 'flex';
+    window.refreshBiogasExportPreview(true);
+};
+
+window.closeBiogasExportModal = function() {
+    const modal = document.getElementById('modal-biogas-export');
+    if (modal) modal.style.display = 'none';
+};
+
+window.refreshBiogasExportPreview = async function(refetch) {
+    const startEl = document.getElementById('ebg-start-date');
+    const endEl = document.getElementById('ebg-end-date');
+    const shiftEl = document.getElementById('ebg-shift');
+    const fileEl = document.getElementById('ebg-filename');
+    const previewEl = document.getElementById('ebg-preview-box');
+
+    let startDate = startEl ? startEl.value : (window.getLocalDate ? window.getLocalDate() : new Date().toISOString().split('T')[0]);
+    let endDate = endEl ? endEl.value : startDate;
+    if (startDate && endDate && endDate < startDate) {
+        endDate = startDate;
+        if (endEl) endEl.value = endDate;
+    }
+    const shift = shiftEl ? shiftEl.value : 'all';
+    const mill = window.getBiogasActiveMill();
+
+    if (fileEl && !fileEl.dataset.userEdited) {
+        fileEl.value = window.getSuggestedBiogasFileName(mill, startDate, endDate);
+    }
+
+    const needFetch = refetch
+        || window.biogasExportCache.startDate !== startDate
+        || window.biogasExportCache.endDate !== endDate
+        || window.biogasExportCache.shift !== shift
+        || window.biogasExportCache.mill !== mill;
+
+    if (needFetch) {
+        if (previewEl) {
+            previewEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin" style="color: #15803d;"></i> Mengambil source data Biogas Plant dari server...';
+        }
+        try {
+            const q = shift !== 'all' ? `?shift=${encodeURIComponent(shift)}` : '';
+            const res = await fetch(`${API_URL}/biogas-plant/range/${encodeURIComponent(mill)}/${encodeURIComponent(startDate)}/${encodeURIComponent(endDate)}${q}`);
+            const rows = res.ok ? await res.json() : [];
+            window.biogasExportCache = {
+                rows: Array.isArray(rows) ? rows : [],
+                startDate,
+                endDate,
+                shift,
+                mill
+            };
+        } catch (err) {
+            console.error('Error fetching Biogas export preview:', err);
+            window.biogasExportCache = { rows: [], startDate, endDate, shift, mill };
+            if (previewEl) {
+                previewEl.innerHTML = '<span style="color: #dc2626; font-weight: 600;">Gagal mengambil data dari server.</span>';
+            }
+            return;
+        }
+    }
+
+    const rows = window.biogasExportCache.rows;
+    if (previewEl) {
+        if (rows.length === 0) {
+            previewEl.innerHTML = '<span style="color: #b45309; font-weight: 600;"><i class="fa-solid fa-circle-exclamation"></i> Belum ada data Biogas Plant pada rentang tanggal &amp; shift yang dipilih.</span>';
+        } else {
+            const uniqueDates = Array.from(new Set(rows.map(r => r.date))).sort();
+            const stats = window.computeBiogasColumnStats(rows);
+            previewEl.innerHTML = `
+                <div style="font-weight: 700; color: #14532d; margin-bottom: 4px;"><i class="fa-solid fa-database"></i> Ringkasan Source Data Siap Export:</div>
+                <div>Unit / Mill: <strong>${mill}</strong></div>
+                <div>Total Baris Terisi: <strong>${rows.length} baris</strong> (${uniqueDates.length} hari laporan)</div>
+                <div>Avg Methane: <strong>${stats.gas_methane.avg !== null ? stats.gas_methane.avg + '%' : '-'}</strong> &nbsp;|&nbsp; Avg Flare: <strong>P ${stats.flare_pilot.avg ?? '-'}&deg;C / F ${stats.flare_temp.avg ?? '-'}&deg;C / S ${stats.flare_stack.avg ?? '-'}&deg;C</strong></div>
+            `;
+        }
+    }
+};
+
+window.buildBiogasWorkbookBuffer = function(meta, rows) {
+    const { mill, startDate, endDate, shift } = meta;
+    const now = new Date();
+    const exportTimeStr = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} WIB`;
+    const periodeLabel = (startDate === endDate)
+        ? window.formatBiogasDateIndo(startDate)
+        : `${window.formatBiogasDateIndo(startDate)} s/d ${window.formatBiogasDateIndo(endDate)}`;
+
+    const numOrEmpty = (v) => (v !== null && v !== undefined && v !== '' && !isNaN(parseFloat(v))) ? Number(parseFloat(v)) : '';
+
+    // --- SHEET 1: Laporan Harian Biogas (Format Screen dengan Merged Group Headers) ---
+    const aoaReport = [
+        ['LAPORAN HARIAN BIOGAS PLANT'],
+        [window.getBiogasMillFormalTitle(mill)],
+        ['Periode Tanggal', periodeLabel, '', 'Shift', shift === 'all' ? 'Semua Shift' : shift, '', 'Waktu Export', exportTimeStr],
+        []
+    ];
+    const merges = [
+        { s: { r: 0, c: 0 }, e: { r: 0, c: 24 } },
+        { s: { r: 1, c: 0 }, e: { r: 1, c: 24 } }
+    ];
+
+    // Group rows by date so each day has full 13-slot logsheet + TOTAL/Start/Stop/Total
+    const dates = Array.from(new Set(rows.map(r => r.date))).sort();
+    dates.forEach(d => {
+        const dayRows = rows.filter(r => r.date === d);
+        const bySlot = {};
+        dayRows.forEach(r => { bySlot[parseInt(r.slot_order, 10)] = r; });
+        const stats = window.computeBiogasColumnStats(dayRows);
+
+        aoaReport.push([`Tanggal: ${window.formatBiogasDateIndo(d)} (${d})`, '', '', `Mill: ${mill}`]);
+        const hdrRow1 = aoaReport.length;
+        aoaReport.push([
+            'Tanggal', 'Jam',
+            'FLOWMETER INLET COOLING TOWER', '',
+            'FLOWMETER INLET REACTOR 1', '',
+            'FLOWMETER INLET REACTOR 2', '',
+            'FLOWMETER RECIRCULATION REACTOR 1', '',
+            'FLOWMETER RECIRCULATION REACTOR 2', '',
+            'GAS FLOW METER BIOGAS', '', '',
+            'TEMPERATUR COOLING TOWER', '',
+            'TEMPERATUR AIR POME', '',
+            'TEKANAN POMPA RESIRKULASI', '',
+            'TEMPERATURE ENCLOSED FLARE', '', '',
+            'Remarks'
+        ]);
+        const hdrRow2 = aoaReport.length;
+        aoaReport.push([
+            '', '',
+            'Flow (m3/h)', 'Total Vol (m3)',
+            'Flow (m3/h)', 'Total Vol (m3)',
+            'Flow (m3/h)', 'Total Vol (m3)',
+            'Flow (m3/h)', 'Total Vol (m3)',
+            'Flow (m3/h)', 'Total Vol (m3)',
+            'Flow (m3/h)', 'Total Vol (m3)', 'Methane (%)',
+            'In (C)', 'Out (C)',
+            'In (C)', 'Out (C)',
+            'Bar (I)', 'Bar (II)',
+            'Pilot (C)', 'Flare (C)', 'Stack (C)',
+            ''
+        ]);
+
+        // Add merges for this date's 2-row header
+        merges.push(
+            { s: { r: hdrRow1, c: 0 }, e: { r: hdrRow2, c: 0 } },
+            { s: { r: hdrRow1, c: 1 }, e: { r: hdrRow2, c: 1 } },
+            { s: { r: hdrRow1, c: 2 }, e: { r: hdrRow1, c: 3 } },
+            { s: { r: hdrRow1, c: 4 }, e: { r: hdrRow1, c: 5 } },
+            { s: { r: hdrRow1, c: 6 }, e: { r: hdrRow1, c: 7 } },
+            { s: { r: hdrRow1, c: 8 }, e: { r: hdrRow1, c: 9 } },
+            { s: { r: hdrRow1, c: 10 }, e: { r: hdrRow1, c: 11 } },
+            { s: { r: hdrRow1, c: 12 }, e: { r: hdrRow1, c: 14 } },
+            { s: { r: hdrRow1, c: 15 }, e: { r: hdrRow1, c: 16 } },
+            { s: { r: hdrRow1, c: 17 }, e: { r: hdrRow1, c: 18 } },
+            { s: { r: hdrRow1, c: 19 }, e: { r: hdrRow1, c: 20 } },
+            { s: { r: hdrRow1, c: 21 }, e: { r: hdrRow1, c: 23 } },
+            { s: { r: hdrRow1, c: 24 }, e: { r: hdrRow2, c: 24 } }
+        );
+
+        window.BIOGAS_TIME_SLOTS.forEach(slot => {
+            const r = bySlot[slot.order] || {};
+            aoaReport.push([
+                d, slot.display,
+                numOrEmpty(r.ict_flow), numOrEmpty(r.ict_total_vol),
+                numOrEmpty(r.ir1_flow), numOrEmpty(r.ir1_total_vol),
+                numOrEmpty(r.ir2_flow), numOrEmpty(r.ir2_total_vol),
+                numOrEmpty(r.rr1_flow), numOrEmpty(r.rr1_total_vol),
+                numOrEmpty(r.rr2_flow), numOrEmpty(r.rr2_total_vol),
+                numOrEmpty(r.gas_flow), numOrEmpty(r.gas_total_vol), numOrEmpty(r.gas_methane),
+                numOrEmpty(r.temp_ct_in), numOrEmpty(r.temp_ct_out),
+                numOrEmpty(r.temp_pome_in), numOrEmpty(r.temp_pome_out),
+                numOrEmpty(r.press_pump_1), numOrEmpty(r.press_pump_2),
+                numOrEmpty(r.flare_pilot), numOrEmpty(r.flare_temp), numOrEmpty(r.flare_stack),
+                r.remarks || ''
+            ]);
+        });
+
+        const stVal = (k, prop) => (stats[k] && stats[k][prop] !== null) ? stats[k][prop] : '';
+        aoaReport.push([
+            d, 'TOTAL / AVG',
+            stVal('ict_flow', 'avg'), stVal('ict_total_vol', 'diff'),
+            stVal('ir1_flow', 'avg'), stVal('ir1_total_vol', 'diff'),
+            stVal('ir2_flow', 'avg'), stVal('ir2_total_vol', 'diff'),
+            stVal('rr1_flow', 'avg'), stVal('rr1_total_vol', 'diff'),
+            stVal('rr2_flow', 'avg'), stVal('rr2_total_vol', 'diff'),
+            stVal('gas_flow', 'avg'), stVal('gas_total_vol', 'diff'), stVal('gas_methane', 'avg'),
+            stVal('temp_ct_in', 'avg'), stVal('temp_ct_out', 'avg'),
+            stVal('temp_pome_in', 'avg'), stVal('temp_pome_out', 'avg'),
+            stVal('press_pump_1', 'avg'), stVal('press_pump_2', 'avg'),
+            stVal('flare_pilot', 'avg'), stVal('flare_temp', 'avg'), stVal('flare_stack', 'avg'),
+            ''
+        ]);
+        aoaReport.push([
+            d, 'Start',
+            '', stVal('ict_total_vol', 'start'),
+            '', stVal('ir1_total_vol', 'start'),
+            '', stVal('ir2_total_vol', 'start'),
+            '', stVal('rr1_total_vol', 'start'),
+            '', stVal('rr2_total_vol', 'start'),
+            '', stVal('gas_total_vol', 'start'), '',
+            '', '', '', '', '', '', '', '', '', ''
+        ]);
+        aoaReport.push([
+            d, 'Stop',
+            '', stVal('ict_total_vol', 'stop'),
+            '', stVal('ir1_total_vol', 'stop'),
+            '', stVal('ir2_total_vol', 'stop'),
+            '', stVal('rr1_total_vol', 'stop'),
+            '', stVal('rr2_total_vol', 'stop'),
+            '', stVal('gas_total_vol', 'stop'), '',
+            '', '', '', '', '', '', '', '', '', ''
+        ]);
+        aoaReport.push([
+            d, 'Total (Stop-Start)',
+            '', stVal('ict_total_vol', 'diff'),
+            '', stVal('ir1_total_vol', 'diff'),
+            '', stVal('ir2_total_vol', 'diff'),
+            '', stVal('rr1_total_vol', 'diff'),
+            '', stVal('rr2_total_vol', 'diff'),
+            '', stVal('gas_total_vol', 'diff'), '',
+            '', '', '', '', '', '', '', '', '', ''
+        ]);
+        aoaReport.push([]);
+        // Signature block in Excel report sheet
+        const sigRow1 = aoaReport.length;
+        aoaReport.push([
+            'Dilaporkan Oleh (Operator 1)', '', '', '', '',
+            'Dilaporkan Oleh (Operator 2)', '', '', '', '',
+            'Dilaporkan Oleh (Operator 3)', '', '', '', '',
+            'Diperiksa Oleh (Supervisor)', '', '', '', '',
+            'Disetujui Oleh (Manager)', '', '', '', ''
+        ]);
+        aoaReport.push([]);
+        aoaReport.push([]);
+        const sigRow4 = aoaReport.length;
+        aoaReport.push([
+            '( ............................ )', '', '', '', '',
+            '( ............................ )', '', '', '', '',
+            '( ............................ )', '', '', '', '',
+            '( ............................ )', '', '', '', '',
+            '( ............................ )', '', '', '', ''
+        ]);
+        merges.push(
+            { s: { r: sigRow1, c: 0 }, e: { r: sigRow1, c: 4 } },
+            { s: { r: sigRow1, c: 5 }, e: { r: sigRow1, c: 9 } },
+            { s: { r: sigRow1, c: 10 }, e: { r: sigRow1, c: 14 } },
+            { s: { r: sigRow1, c: 15 }, e: { r: sigRow1, c: 19 } },
+            { s: { r: sigRow1, c: 20 }, e: { r: sigRow1, c: 24 } },
+            { s: { r: sigRow4, c: 0 }, e: { r: sigRow4, c: 4 } },
+            { s: { r: sigRow4, c: 5 }, e: { r: sigRow4, c: 9 } },
+            { s: { r: sigRow4, c: 10 }, e: { r: sigRow4, c: 14 } },
+            { s: { r: sigRow4, c: 15 }, e: { r: sigRow4, c: 19 } },
+            { s: { r: sigRow4, c: 20 }, e: { r: sigRow4, c: 24 } }
+        );
+        aoaReport.push([]);
+    });
+
+    // --- SHEET 2: Source Data Raw (Flat Tabular Ready for Pivot/Analysis) ---
+    const aoaRaw = [[
+        'No', 'Tanggal', 'Mill', 'Shift', 'Jam',
+        'Inlet CT Flow (m3/h)', 'Inlet CT Total Vol (m3)',
+        'Inlet Reactor 1 Flow (m3/h)', 'Inlet Reactor 1 Total Vol (m3)',
+        'Inlet Reactor 2 Flow (m3/h)', 'Inlet Reactor 2 Total Vol (m3)',
+        'Recirc Reactor 1 Flow (m3/h)', 'Recirc Reactor 1 Total Vol (m3)',
+        'Recirc Reactor 2 Flow (m3/h)', 'Recirc Reactor 2 Total Vol (m3)',
+        'Biogas Flow (m3/h)', 'Biogas Total Vol (m3)', 'Biogas Methane (%)',
+        'Temp CT In (C)', 'Temp CT Out (C)',
+        'Temp POME In (C)', 'Temp POME Out (C)',
+        'Tekanan Pompa Bar (I)', 'Tekanan Pompa Bar (II)',
+        'Enclosed Flare Pilot (C)', 'Enclosed Flare Flare (C)', 'Enclosed Flare Stack (C)',
+        'Remarks', 'Operator'
+    ]];
+    rows.forEach((r, idx) => {
+        aoaRaw.push([
+            idx + 1, r.date || '', r.mill || mill, r.shift || '', r.time_slot || '',
+            numOrEmpty(r.ict_flow), numOrEmpty(r.ict_total_vol),
+            numOrEmpty(r.ir1_flow), numOrEmpty(r.ir1_total_vol),
+            numOrEmpty(r.ir2_flow), numOrEmpty(r.ir2_total_vol),
+            numOrEmpty(r.rr1_flow), numOrEmpty(r.rr1_total_vol),
+            numOrEmpty(r.rr2_flow), numOrEmpty(r.rr2_total_vol),
+            numOrEmpty(r.gas_flow), numOrEmpty(r.gas_total_vol), numOrEmpty(r.gas_methane),
+            numOrEmpty(r.temp_ct_in), numOrEmpty(r.temp_ct_out),
+            numOrEmpty(r.temp_pome_in), numOrEmpty(r.temp_pome_out),
+            numOrEmpty(r.press_pump_1), numOrEmpty(r.press_pump_2),
+            numOrEmpty(r.flare_pilot), numOrEmpty(r.flare_temp), numOrEmpty(r.flare_stack),
+            r.remarks || '', r.operator_name || ''
+        ]);
+    });
+
+    // --- SHEET 3: Enclosed Flare Temperature (3 Temperatur) ---
+    const overallStats = window.computeBiogasColumnStats(rows);
+    const aoaFlare = [
+        ['REKAP TEMPERATURE ENCLOSED FLARE (PILOT, FLARE, STACK)'],
+        ['Unit / Mill', mill, 'Periode', periodeLabel],
+        [],
+        ['No', 'Tanggal', 'Shift', 'Jam', 'Pilot (C)', 'Flare (C)', 'Stack (C)', 'Selisih Flare - Stack (C)', 'Remarks']
+    ];
+    rows.forEach((r, idx) => {
+        const diffFS = (r.flare_temp != null && r.flare_stack != null)
+            ? Number((parseFloat(r.flare_temp) - parseFloat(r.flare_stack)).toFixed(1))
+            : '';
+        aoaFlare.push([
+            idx + 1, r.date || '', r.shift || '', r.time_slot || '',
+            numOrEmpty(r.flare_pilot), numOrEmpty(r.flare_temp), numOrEmpty(r.flare_stack),
+            diffFS, r.remarks || ''
+        ]);
+    });
+    aoaFlare.push([]);
+    aoaFlare.push(['', '', '', 'RATA-RATA (C)', overallStats.flare_pilot.avg ?? '', overallStats.flare_temp.avg ?? '', overallStats.flare_stack.avg ?? '', '', '']);
+    aoaFlare.push(['', '', '', 'MINIMUM (C)', overallStats.flare_pilot.min ?? '', overallStats.flare_temp.min ?? '', overallStats.flare_stack.min ?? '', '', '']);
+    aoaFlare.push(['', '', '', 'MAKSIMUM (C)', overallStats.flare_pilot.max ?? '', overallStats.flare_temp.max ?? '', overallStats.flare_stack.max ?? '', '', '']);
+
+    // --- SHEET 4: Gas Flow Biogas (100% = 1.400 m3/h) ---
+    const cap100 = window.BIOGAS_GAS_CAPACITY_100 || 1400;
+    const aoaGas = [
+        ['REKAP TREND OUTPUT GAS FLOW METER BIOGAS (KAPASITAS 100% = 1.400 m3/h)'],
+        ['Unit / Mill', mill, 'Periode', periodeLabel],
+        [],
+        ['No', 'Tanggal', 'Shift', 'Jam', 'Total Vol (m3)', 'Flow Output (m3/h)', '% Kapasitas (vs 1400 m3/h)', 'Methane (%)', 'Remarks']
+    ];
+    rows.forEach((r, idx) => {
+        const gf = (r.gas_flow !== null && r.gas_flow !== undefined && r.gas_flow !== '' && !isNaN(parseFloat(r.gas_flow))) ? Number(parseFloat(r.gas_flow)) : '';
+        const pct = gf !== '' ? Number(((gf / cap100) * 100).toFixed(1)) : '';
+        aoaGas.push([
+            idx + 1, r.date || '', r.shift || '', r.time_slot || '',
+            numOrEmpty(r.gas_total_vol), gf, pct, numOrEmpty(r.gas_methane), r.remarks || ''
+        ]);
+    });
+    aoaGas.push([]);
+    aoaGas.push(['', '', '', 'RATA-RATA', '', overallStats.gas_flow.avg ?? '', overallStats.gas_flow.avg != null ? Number(((overallStats.gas_flow.avg / cap100) * 100).toFixed(1)) : '', overallStats.gas_methane.avg ?? '', '']);
+    aoaGas.push(['', '', '', 'MINIMUM', overallStats.gas_total_vol.start ?? '', overallStats.gas_flow.min ?? '', overallStats.gas_flow.min != null ? Number(((overallStats.gas_flow.min / cap100) * 100).toFixed(1)) : '', overallStats.gas_methane.min ?? '', '']);
+    aoaGas.push(['', '', '', 'MAKSIMUM', overallStats.gas_total_vol.stop ?? '', overallStats.gas_flow.max ?? '', overallStats.gas_flow.max != null ? Number(((overallStats.gas_flow.max / cap100) * 100).toFixed(1)) : '', overallStats.gas_methane.max ?? '', '']);
+    aoaGas.push(['', '', '', 'TOTAL PRODUKSI (Stop-Start)', overallStats.gas_total_vol.diff ?? '', '', '', '', 'm3']);
+
+    if (typeof window.XLSX !== 'undefined' && window.XLSX.utils) {
+        const wb = window.XLSX.utils.book_new();
+
+        const wsReport = window.XLSX.utils.aoa_to_sheet(aoaReport);
+        wsReport['!merges'] = merges;
+        wsReport['!cols'] = [
+            { wch: 12 }, { wch: 16 },
+            { wch: 12 }, { wch: 14 },
+            { wch: 12 }, { wch: 14 },
+            { wch: 12 }, { wch: 14 },
+            { wch: 12 }, { wch: 14 },
+            { wch: 12 }, { wch: 14 },
+            { wch: 12 }, { wch: 14 }, { wch: 12 },
+            { wch: 10 }, { wch: 10 },
+            { wch: 10 }, { wch: 10 },
+            { wch: 10 }, { wch: 10 },
+            { wch: 11 }, { wch: 11 }, { wch: 11 },
+            { wch: 24 }
+        ];
+        window.XLSX.utils.book_append_sheet(wb, wsReport, 'Laporan Harian Biogas');
+
+        const wsRaw = window.XLSX.utils.aoa_to_sheet(aoaRaw);
+        wsRaw['!cols'] = aoaRaw[0].map((h, i) => ({ wch: i === 0 ? 6 : Math.max(13, String(h).length + 2) }));
+        window.XLSX.utils.book_append_sheet(wb, wsRaw, 'Source Data Raw');
+
+        const wsFlare = window.XLSX.utils.aoa_to_sheet(aoaFlare);
+        wsFlare['!cols'] = [
+            { wch: 6 }, { wch: 13 }, { wch: 10 }, { wch: 13 },
+            { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 22 }, { wch: 26 }
+        ];
+        window.XLSX.utils.book_append_sheet(wb, wsFlare, 'Enclosed Flare Temp');
+
+        const wsGas = window.XLSX.utils.aoa_to_sheet(aoaGas);
+        wsGas['!cols'] = [
+            { wch: 6 }, { wch: 13 }, { wch: 10 }, { wch: 13 },
+            { wch: 15 }, { wch: 18 }, { wch: 24 }, { wch: 13 }, { wch: 24 }
+        ];
+        window.XLSX.utils.book_append_sheet(wb, wsGas, 'Gas Flow Biogas');
+
+        const wbout = window.XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+        return {
+            blob: new Blob([wbout], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+            ext: '.xlsx',
+            mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        };
+    }
+
+    // Fallback XML Spreadsheet if SheetJS CDN unavailable
+    const escXml = (v) => String(v === null || v === undefined ? '' : v)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const buildXmlSheet = (name, sheetRows) => {
+        const rowsXml = sheetRows.map(r => '<Row>' + r.map(cell => {
+            const isNum = typeof cell === 'number' && !isNaN(cell);
+            return `<Cell><Data ss:Type="${isNum ? 'Number' : 'String'}">${escXml(cell)}</Data></Cell>`;
+        }).join('') + '</Row>').join('');
+        return `<Worksheet ss:Name="${escXml(name)}"><Table>${rowsXml}</Table></Worksheet>`;
+    };
+    const xml = `<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?>`
+        + `<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">`
+        + buildXmlSheet('Laporan Harian Biogas', aoaReport)
+        + buildXmlSheet('Source Data Raw', aoaRaw)
+        + buildXmlSheet('Enclosed Flare Temp', aoaFlare)
+        + buildXmlSheet('Gas Flow Biogas', aoaGas)
+        + `</Workbook>`;
+    return {
+        blob: new Blob([xml], { type: 'application/vnd.ms-excel' }),
+        ext: '.xls',
+        mime: 'application/vnd.ms-excel'
+    };
+};
+
+window.executeBiogasExportExcel = async function() {
+    const startEl = document.getElementById('ebg-start-date');
+    const endEl = document.getElementById('ebg-end-date');
+    const shiftEl = document.getElementById('ebg-shift');
+    const fileEl = document.getElementById('ebg-filename');
+
+    const startDate = startEl ? startEl.value : (window.getLocalDate ? window.getLocalDate() : new Date().toISOString().split('T')[0]);
+    const endDate = endEl ? endEl.value : startDate;
+    const shift = shiftEl ? shiftEl.value : 'all';
+    const mill = window.getBiogasActiveMill();
+
+    if (window.biogasExportCache.startDate !== startDate
+        || window.biogasExportCache.endDate !== endDate
+        || window.biogasExportCache.shift !== shift
+        || window.biogasExportCache.mill !== mill) {
+        await window.refreshBiogasExportPreview(true);
+    }
+
+    const rows = window.biogasExportCache.rows || [];
+    if (rows.length === 0) {
+        alert('Tidak ada source data Biogas Plant untuk disimpan pada periode tersebut.');
+        return;
+    }
+
+    const rawName = (fileEl ? fileEl.value : '').trim() || window.getSuggestedBiogasFileName(mill, startDate, endDate);
+    const safeBaseName = rawName
+        .replace(/\.(xlsx|xls|csv)$/i, '')
+        .replace(/[\\/:*?"<>|]+/g, '_')
+        .trim() || 'Source_Data_Biogas_Plant';
+
+    const { blob, ext, mime } = window.buildBiogasWorkbookBuffer({ mill, startDate, endDate, shift }, rows);
+    const finalFileName = safeBaseName + ext;
+
+    if (typeof window.showSaveFilePicker === 'function') {
+        try {
+            const handle = await window.showSaveFilePicker({
+                suggestedName: finalFileName,
+                types: [{
+                    description: ext === '.xlsx' ? 'Microsoft Excel Workbook (*.xlsx)' : 'Microsoft Excel File (*.xls)',
+                    accept: { [mime]: [ext] }
+                }]
+            });
+            const writable = await handle.createWritable();
+            await writable.write(blob);
+            await writable.close();
+            window.closeBiogasExportModal();
+            alert(`Source Data Biogas Plant berhasil disimpan sebagai ${finalFileName}!`);
+            return;
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
+            console.warn('showSaveFilePicker fallback:', err);
+        }
+    }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = finalFileName;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    }, 300);
+    window.closeBiogasExportModal();
+};
